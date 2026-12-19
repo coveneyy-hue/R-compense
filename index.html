@@ -218,6 +218,68 @@
     #installBanner .installText { flex:1; font-size:14px; }
     #installBanner strong { display:block; }
     #installBtn { padding:0 12px; }
+
+    /* Synchronisation */
+    #syncPill { min-height:32px; margin-top:8px; padding:0 10px; display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--muted); border-radius:16px; }
+    #syncPill::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--muted); }
+    #syncPill[data-state="ok"]::before { background:var(--gain); }
+    #syncPill[data-state="error"] { color:var(--warn); }
+    #syncPill[data-state="error"]::before { background:var(--warn); }
+    #syncPill[hidden], #syncForm[hidden], #syncActions[hidden], #homeGoalsWrap[hidden] { display:none; }
+    .wideOnly { display:none; }
+    #homeRight { display:contents; }
+
+    /* Interface PC */
+    @media (min-width:1024px) {
+      body { display:grid; grid-template-columns:264px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+      #appHeader { grid-column:1; grid-row:1; padding:20px 16px 12px; background:var(--nav); border-right:1px solid var(--line); }
+      #kidSwitch { grid-template-columns:minmax(0,1fr); }
+      .kidBtn { display:flex; justify-content:space-between; align-items:center; padding:6px 14px; }
+      .kidName { font-size:15px; }
+      #addBtn, #addBtn[hidden] { display:flex; }
+      #tabBar { grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:4px; padding:8px 16px 16px; border-top:0; border-right:1px solid var(--line); overflow-y:auto; }
+      .tabBtn { flex:none; min-height:46px; padding:0 12px; flex-direction:row; justify-content:flex-start; gap:12px; font-size:15px; border-radius:12px; }
+      .tabBtn:hover, .tabBtn[aria-current="page"] { background:var(--field); }
+      .tabDot { position:static; margin-left:auto; }
+      main { grid-column:2; grid-row:1 / 3; padding:24px 32px 32px; }
+      .screen { max-width:1320px; margin:0 auto; gap:18px; }
+      .screen h1 { grid-column:1 / -1; }
+      .txCard:hover, .matRow:hover { border-color:var(--accent); }
+
+      .screen[data-screen="home"].active { display:grid; grid-template-columns:minmax(0,3fr) minmax(320px,2fr); grid-auto-flow:dense; align-items:start; }
+      #homeTiles, #backupBanner { grid-column:1 / -1; }
+      #homeTiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+      #homeRecent { grid-column:1; }
+      #homeRight { grid-column:2; display:flex; flex-direction:column; gap:18px; min-width:0; }
+      #homeSide { display:flex; flex-direction:column; gap:18px; }
+      .statTile { padding:14px 16px; }
+      .statTile .lbl { font-size:13px; }
+      .statTile .val { font-size:24px; }
+
+      #moreFilters { border:1px solid var(--line); border-radius:16px; padding:0 14px; background:var(--card); }
+      .txTable { width:100%; border-collapse:separate; border-spacing:0; border:1px solid var(--line); border-radius:16px; background:var(--card); overflow:hidden; font-size:14px; }
+      .txTable th { padding:0; text-align:left; background:var(--field); }
+      .txTable th button { width:100%; min-height:42px; padding:0 12px; text-align:left; font-size:13px; font-weight:600; color:var(--muted); }
+      .txTable th.num button, .txTable td.num { text-align:right; }
+      .txTable th[aria-sort] button { color:var(--accent); }
+      .txTable td { padding:10px 12px; border-top:1px solid var(--line); overflow-wrap:break-word; }
+      .txTable td.nowrap, .txTable td.num { white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .txTable tbody tr { cursor:pointer; }
+      .txTable tbody tr:hover { background:var(--field); }
+      .txTable .rowBtn { padding:0; text-align:left; font-weight:600; }
+
+      .screen[data-screen="achats"].active { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); align-items:start; }
+      .screen[data-screen="stats"].active, .screen[data-screen="settings"].active { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+      #statTiles { grid-column:1 / -1; gap:12px; }
+      #dbInfo { grid-column:1 / -1; }
+
+      #entrySheet { left:auto; top:0; width:460px; max-height:none; border-radius:22px 0 0 22px; box-shadow:-8px 0 30px rgba(15,8,35,.25); }
+      .sheetHead { padding-top:18px; }
+      #sheetBackdrop { background:rgba(15,8,35,.3); }
+      .chip { min-height:38px; }
+      #toast, #installBanner { left:auto; right:24px; bottom:24px; min-width:320px; max-width:460px; }
+      #toast.top { top:auto; bottom:24px; right:484px; }
+    }
   </style>
 </head>
 <body data-kid="lily">
@@ -230,16 +292,35 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span id="addBtnLabel">Ajouter</span>
     </button>
+    <button id="syncPill" type="button" title="Synchroniser maintenant" hidden><span id="syncPillText" role="status"></span></button>
   </header>
 
   <main id="appMain">
     <section class="screen active" data-screen="home" aria-label="Accueil">
       <button id="backupBanner" type="button" hidden></button>
+      <div id="homeTiles" class="wideOnly"></div>
+      <div id="homeRight">
       <div id="homeAchatsWrap" class="stack" hidden>
         <h2>À rembourser</h2>
         <div id="homeAchats" class="stack"></div>
       </div>
-      <div class="stack">
+      <div id="homeSide" class="wideOnly">
+        <div class="card">
+          <h2 class="chartTitle">Gains et dépenses par mois</h2>
+          <div class="legend">
+            <span class="legendKey"><span class="swatch" style="background:var(--viz-gain)"></span>Gains</span>
+            <span class="legendKey"><span class="swatch" style="background:var(--viz-debit)"></span>Dépenses</span>
+          </div>
+          <div id="homeMonthChart"></div>
+          <div id="homeMonthReadout" class="chartReadout" aria-live="polite"></div>
+        </div>
+        <div class="stack" id="homeGoalsWrap">
+          <h2>Objectifs d'épargne</h2>
+          <div id="homeGoals" class="stack"></div>
+        </div>
+      </div>
+      </div>
+      <div class="stack" id="homeRecent">
         <div class="rowBetween">
           <h2>Récent</h2>
           <button id="seeAllBtn" class="linkBtn" type="button">Tout voir</button>
@@ -407,6 +488,21 @@
 
     <section class="screen" data-screen="settings" aria-label="Réglages">
       <h1>Réglages</h1>
+
+      <div class="card stack">
+        <h2 style="font-size:15px;">Synchronisation cellulaire et PC</h2>
+        <div id="syncStatus" class="muted" aria-live="polite"></div>
+        <div id="syncForm" class="stack">
+          <div><label for="syncRepo">Dépôt GitHub privé</label><input id="syncRepo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" value="coveneyy-hue/R-compense-donnees" /></div>
+          <div><label for="syncToken">Jeton d'accès</label><input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…" /></div>
+          <div class="hint" style="margin:0;">Le jeton reste sur cet appareil. Il doit donner accès à ce seul dépôt, avec la permission « Contents : Read and write ».</div>
+          <button id="syncConnectBtn" class="primaryBtn" type="button">Connecter cet appareil</button>
+        </div>
+        <div id="syncActions" class="btnGrid" hidden>
+          <button id="syncNowBtn" class="secondaryBtn" type="button">Synchroniser</button>
+          <button id="syncDisconnectBtn" class="secondaryBtn" type="button">Déconnecter</button>
+        </div>
+      </div>
 
       <div class="card stack">
         <h2 style="font-size:15px;">Sauvegarde</h2>
@@ -814,32 +910,35 @@ async function dbGet(store, key) {
   const tx = db.transaction(store, "readonly");
   return new Promise((res, rej) => { const r = tx.objectStore(store).get(key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 }
-async function dbPut(store, obj) {
-  const tx = db.transaction(store, "readwrite");
-  return new Promise((res, rej) => { const r = tx.objectStore(store).put(obj); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+/** Identifiant unique même si deux appareils ajoutent au même moment. */
+let LAST_NEW_ID = 0;
+function newId() {
+  LAST_NEW_ID = Math.max(LAST_NEW_ID + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000));
+  return LAST_NEW_ID;
 }
-async function dbAdd(store, obj) {
-  const tx = db.transaction(store, "readwrite");
-  return new Promise((res, rej) => { const r = tx.objectStore(store).add(obj); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+/** Écrit et attend que ce soit vraiment enregistré. */
+function dbWrite(store, action) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, "readwrite");
+    const r = action(tx.objectStore(store));
+    tx.oncomplete = () => { if (store !== STORE_CONFIG) scheduleSync(); res(r.result); };
+    tx.onerror = tx.onabort = () => rej(tx.error || r.error);
+  });
 }
-async function dbDelete(store, id) {
-  const tx = db.transaction(store, "readwrite");
-  return new Promise((res, rej) => { const r = tx.objectStore(store).delete(id); r.onsuccess = () => res(); r.onerror = () => rej(r.error); });
-}
+async function dbPut(store, obj) { return dbWrite(store, s => s.put(obj)); }
+async function dbAdd(store, obj) { return dbWrite(store, s => s.add({ ...obj, id: newId() })); }
+async function dbDelete(store, id) { return dbWrite(store, s => s.delete(id)); }
 async function dbGetAll(store) {
   const tx = db.transaction(store, "readonly");
   return new Promise((res, rej) => { const r = tx.objectStore(store).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 }
-async function dbClear(store) {
-  const tx = db.transaction(store, "readwrite");
-  return new Promise((res, rej) => { const r = tx.objectStore(store).clear(); r.onsuccess = () => res(); r.onerror = () => rej(r.error); });
-}
+async function dbClear(store) { return dbWrite(store, s => s.clear()); }
 
 // Remplace tout le contenu en une seule transaction IndexedDB : tout réussit ou rien ne change.
 function dbReplaceAll({ cfg, tx, log, achats, avances }) {
   return new Promise((resolve, reject) => {
     const t = db.transaction([STORE_CONFIG, STORE_TX, STORE_LOG, STORE_ACHATS, STORE_AVANCES], "readwrite");
-    t.oncomplete = () => resolve();
+    t.oncomplete = () => { scheduleSync(); resolve(); };
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
     try {
@@ -863,14 +962,363 @@ async function loadConfig() {
   if (obj && obj.data) return obj.data;
   return { kids: FIXED_KIDS, cats: DEFAULT_CATS, matieres: DEFAULT_MATIERES, defaults: { kid: null, cat: DEFAULT_CATS[0] }, backup: { intervalDays: 7, lastBackupTs: null } };
 }
-async function saveConfig(cfg) { await dbPut(STORE_CONFIG, { id: "main", data: cfg }); }
+async function saveConfig(cfg) {
+  await dbPut(STORE_CONFIG, { id: "main", data: cfg });
+  // Changer d'enfant ou de thème reste local : seul le reste est partagé.
+  const shared = stableJSON(sharedCfg(cfg));
+  if (shared !== LAST_SHARED_CFG) { LAST_SHARED_CFG = shared; scheduleSync(); }
+}
 
 /* ========================= Logging ========================= */
 async function logAction(actionName, amount, details) {
   await dbAdd(STORE_LOG, { ts: Date.now(), action: actionName, amount: amount, details: details || "" });
 }
 
+/* ========================= Synchronisation GitHub =========================
+   Les données vivent dans un fichier d'un dépôt PRIVÉ. Chaque appareil garde une copie
+   complète (hors ligne) et la dernière version commune (« base »). La fusion compare, pour
+   chaque élément, base / local / GitHub : un ajout fait sur le cellulaire et un autre fait
+   sur le PC sont donc gardés tous les deux, et une suppression reste une suppression.
+   Le jeton reste dans cet appareil : il n'est jamais dans les exports ni dans le fichier partagé. */
+const GH_API = "https://api.github.com";
+const SYNC_FILE = "donnees.json";
+const SYNC_POLL_MS = 60000;
+const LOCAL_CFG_KEYS = ["dark", "kids"]; // propres à chaque appareil
+const SYNC_LISTS = [["tx", STORE_TX], ["log", STORE_LOG], ["achats", STORE_ACHATS], ["avances", STORE_AVANCES]];
+let SYNC = null;             // { repo, token, base, sha, etag, lastSync }
+let SYNC_RUNNING = null;
+let SYNC_AGAIN = false;
+let SYNC_TIMER = null;
+let SYNC_UI_PENDING = false; // réglages reçus pendant une saisie : écran rafraîchi à la fermeture
+let LAST_SHARED_CFG = null;
+const SYNC_CHANNEL = "BroadcastChannel" in window ? new BroadcastChannel("rcompense") : null;
+
+/** JSON à clés triées : deux objets au même contenu donnent le même texte. */
+function stableJSON(v) {
+  if (Array.isArray(v)) return `[${v.map(stableJSON).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${stableJSON(v[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+const sameData = (a, b) => stableJSON(a) === stableJSON(b);
+function sharedCfg(cfg) {
+  const out = JSON.parse(JSON.stringify(cfg || {}));
+  for (const k of LOCAL_CFG_KEYS) delete out[k];
+  if (out.defaults) delete out.defaults.kid;
+  return out;
+}
+function mergeRows(base, local, remote) {
+  const index = (list) => new Map((list || []).map(r => [r.id, r]));
+  const B = index(base), L = index(local), R = index(remote);
+  const out = [];
+  for (const id of new Set([...R.keys(), ...L.keys()])) {
+    const b = B.get(id), l = L.get(id), r = R.get(id);
+    let keep;
+    if (sameData(l, b)) keep = r;            // rien changé ici : GitHub a raison
+    else if (sameData(r, b)) keep = l;       // changé seulement ici
+    else if (!l || !r) keep = l || r;        // modifié d'un côté, supprimé de l'autre : on garde
+    else keep = (Number(r.updatedAt) || 0) > (Number(l.updatedAt) || 0) ? r : l;
+    if (keep) out.push(keep);
+  }
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+function mergeNames(base, local, remote) {
+  const b = new Set(base || []), l = new Set(local || []), r = new Set(remote || []);
+  return [...new Set([...(local || []), ...(remote || [])])].filter(x => (l.has(x) && r.has(x)) || !b.has(x));
+}
+function mergeCfg(base, local, remote) {
+  const out = {};
+  for (const k of new Set([...Object.keys(remote || {}), ...Object.keys(local || {})])) {
+    const b = base?.[k], l = local?.[k], r = remote?.[k];
+    let v;
+    if (sameData(l, b)) v = r;
+    else if (sameData(r, b)) v = l;
+    else if (k === "goals") v = mergeRows(b, l, r);
+    else if (k === "cats" || k === "matieres") v = mergeNames(b, l, r);
+    else v = l === undefined ? r : l;
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+function mergeAll(base, local, remote) {
+  const out = { cfg: mergeCfg(base?.cfg, local.cfg, remote.cfg) };
+  for (const [key] of SYNC_LISTS) out[key] = mergeRows(base?.[key], local[key], remote[key]);
+  return out;
+}
+
+class SyncError extends Error {}
+/** Un fichier abîmé ne doit jamais être fusionné : il ferait disparaître des données. */
+function checkRemote(data) {
+  const ok = data && data.format === "r-compense" && data.cfg && typeof data.cfg === "object" &&
+    SYNC_LISTS.every(([key]) => Array.isArray(data[key]) && data[key].every(r => r && Number.isSafeInteger(r.id) && r.id > 0));
+  if (!ok) throw new SyncError("Le fichier de données sur GitHub est illisible. Rien n'a été modifié ici.");
+  const out = { cfg: data.cfg };
+  for (const [key] of SYNC_LISTS) out[key] = data[key];
+  return out;
+}
+/** Une ligne par élément : l'historique GitHub montre clairement ce qui a changé. */
+function serializeRemote(data) {
+  const list = (rows) => rows.length ? `[\n${rows.map(r => stableJSON(r)).join(",\n")}\n]` : "[]";
+  return `{\n"format":"r-compense",\n"cfg":${stableJSON(data.cfg)},\n${SYNC_LISTS.map(([key]) => `"${key}":${list(data[key])}`).join(",\n")}\n}\n`;
+}
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromBase64(b64) {
+  const bin = atob(b64.replace(/\s/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+async function ghFetch(sync, path, options = {}) {
+  let res;
+  try {
+    res = await fetch(`${GH_API}/repos/${sync.repo}${path}`, {
+      ...options, cache: "no-store", signal: AbortSignal.timeout(30000),
+      headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${sync.token}`, ...(options.headers || {}) }
+    });
+  } catch { throw new SyncError("Pas de connexion à GitHub. Nouvel essai automatique."); }
+  if (res.status === 401) throw new SyncError("Jeton refusé ou expiré. Crée un nouveau jeton et colle-le ici.");
+  if (res.status === 403 || res.status === 429) throw new SyncError("GitHub refuse l'accès. Vérifie que le jeton a la permission « Contents : Read and write ».");
+  if (res.status >= 500) throw new SyncError("GitHub a un problème temporaire. Nouvel essai automatique.");
+  return res;
+}
+/** Vérifie que le dépôt existe et qu'il est bien privé. */
+async function checkRepo(sync) {
+  const res = await ghFetch(sync, "");
+  if (res.status !== 200) throw new SyncError("Dépôt introuvable. Vérifie son nom et que le jeton y donne accès.");
+  const repo = await res.json();
+  if (repo.private !== true) throw new SyncError("Ce dépôt est public : tout le monde verrait les données. Choisis un dépôt privé.");
+}
+async function fetchRemote(sync) {
+  const res = await ghFetch(sync, `/contents/${SYNC_FILE}`, sync.etag && sync.base ? { headers: { "If-None-Match": sync.etag } } : {});
+  if (res.status === 304) return { data: sync.base, sha: sync.sha, etag: sync.etag };
+  if (res.status === 404) { await checkRepo(sync); return { data: null, sha: null, etag: null }; }
+  if (!res.ok) throw new SyncError(`Réponse inattendue de GitHub (${res.status}).`);
+  const file = await res.json();
+  let content = file.content;
+  if (!content) { // GitHub n'inclut pas le contenu au-delà de 1 Mo
+    const blob = await ghFetch(sync, `/git/blobs/${file.sha}`);
+    if (!blob.ok) throw new SyncError(`Réponse inattendue de GitHub (${blob.status}).`);
+    content = (await blob.json()).content;
+  }
+  let data;
+  try { data = JSON.parse(fromBase64(content)); } catch { data = null; }
+  return { data: checkRemote(data), sha: file.sha, etag: res.headers.get("ETag") };
+}
+
+function syncRecord(sync) { return { id: "sync", data: sync }; }
+async function saveSync(sync) { SYNC = sync; await dbPut(STORE_CONFIG, syncRecord(sync)); }
+async function readLocalData() {
+  const data = { cfg: sharedCfg((await dbGet(STORE_CONFIG, "main"))?.data || CFG) };
+  for (const [key, store] of SYNC_LISTS) data[key] = await dbGetAll(store);
+  return data;
+}
+/** Lecture, fusion et écriture dans UNE transaction : une saisie faite au même moment n'est jamais écrasée. */
+function applyMerge(sync, remote) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction([STORE_CONFIG, ...SYNC_LISTS.map(x => x[1])], "readwrite");
+    const got = {};
+    let result = null, failure = null, waiting = SYNC_LISTS.length + 1;
+    t.oncomplete = () => resolve(result);
+    t.onerror = t.onabort = () => reject(failure || t.error);
+    const merge = () => {
+      try {
+        const main = got.main?.data || CFG;
+        const local = { cfg: sharedCfg(main) };
+        for (const [key] of SYNC_LISTS) local[key] = got[key];
+        // Pas de fichier sur GitHub : on envoie tout, on ne supprime rien ici.
+        const merged = remote.data ? mergeAll(sync.base, local, remote.data) : local;
+        for (const [key, store] of SYNC_LISTS) {
+          const before = new Map(local[key].map(r => [r.id, r]));
+          for (const r of merged[key]) {
+            if (!before.has(r.id) || !sameData(before.get(r.id), r)) t.objectStore(store).put(r);
+            before.delete(r.id);
+          }
+          for (const id of before.keys()) t.objectStore(store).delete(id);
+        }
+        const cfgChanged = !sameData(local.cfg, merged.cfg);
+        const cfg = cfgChanged ? { ...merged.cfg } : null;
+        if (cfg) {
+          for (const k of LOCAL_CFG_KEYS) if (main[k] !== undefined) cfg[k] = main[k];
+          cfg.defaults = { ...(merged.cfg.defaults || {}), kid: main.defaults?.kid ?? null };
+          t.objectStore(STORE_CONFIG).put({ id: "main", data: cfg });
+        }
+        const next = { ...sync, base: remote.data, sha: remote.sha, etag: remote.etag };
+        t.objectStore(STORE_CONFIG).put(syncRecord(next));
+        result = {
+          merged, cfg, sync: next,
+          rowsChanged: SYNC_LISTS.some(([key]) => !sameData(local[key], merged[key])),
+          toPush: !remote.data || !sameData(merged, remote.data)
+        };
+      } catch (err) { failure = err; t.abort(); }
+    };
+    const read = (req, key) => { req.onsuccess = () => { got[key] = req.result; if (--waiting === 0) merge(); }; };
+    read(t.objectStore(STORE_CONFIG).get("main"), "main");
+    for (const [key, store] of SYNC_LISTS) read(t.objectStore(store).getAll(), key);
+  });
+}
+async function syncOnce() {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const sync = SYNC;
+    if (!sync?.token) return;
+    const remote = await fetchRemote(sync);
+    if (SYNC !== sync) return; // déconnecté ou reconfiguré entre-temps
+    const res = await applyMerge(sync, remote);
+    SYNC = res.sync;
+    if (res.cfg) { CFG = res.cfg; normalizeCfgExtras(CFG); LAST_SHARED_CFG = stableJSON(sharedCfg(CFG)); }
+    if (res.cfg || res.rowsChanged) await refreshAfterSync(!!res.cfg);
+    if (SYNC !== res.sync) return;
+    if (!res.toPush) return await saveSync({ ...res.sync, lastSync: Date.now() });
+    const put = await ghFetch(res.sync, `/contents/${SYNC_FILE}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        message: `Synchronisation depuis ${isWide() ? "le PC" : "le cellulaire"}`,
+        content: toBase64(serializeRemote(res.merged)),
+        ...(remote.sha ? { sha: remote.sha } : {})
+      })
+    });
+    if (put.status === 409 || put.status === 422) { // l'autre appareil a écrit juste avant : on refusionne
+      await new Promise(r => setTimeout(r, 300 + Math.random() * 700));
+      continue;
+    }
+    if (put.status === 404) throw new SyncError("GitHub refuse l'écriture. Vérifie que le jeton a la permission « Contents : Read and write ».");
+    if (!put.ok) throw new SyncError(`GitHub a refusé l'envoi (${put.status}).`);
+    const body = await put.json();
+    if (SYNC !== res.sync) return;
+    return await saveSync({ ...res.sync, base: res.merged, sha: body.content.sha, etag: null, lastSync: Date.now() });
+  }
+  throw new SyncError("L'autre appareil écrit en même temps. Nouvel essai automatique.");
+}
+/** Une seule synchronisation à la fois, même avec deux onglets ouverts. */
+function syncNow() {
+  clearTimeout(SYNC_TIMER); SYNC_TIMER = null;
+  if (!SYNC?.token) return Promise.resolve(false);
+  if (SYNC_RUNNING) { SYNC_AGAIN = true; return SYNC_RUNNING; }
+  const run = async () => {
+    setSyncState("busy");
+    try {
+      const work = async () => { SYNC = (await dbGet(STORE_CONFIG, "sync"))?.data || SYNC; await syncOnce(); };
+      if (navigator.locks) await navigator.locks.request("rcompense-sync", work); else await work();
+      setSyncState("ok");
+      return true;
+    } catch (err) {
+      if (!(err instanceof SyncError)) console.error(err);
+      setSyncState("error", err instanceof SyncError ? err.message : "Erreur de synchronisation. Tes données sont intactes sur cet appareil.");
+      return false;
+    }
+  };
+  SYNC_RUNNING = run().finally(() => {
+    SYNC_RUNNING = null;
+    if (SYNC_AGAIN) { SYNC_AGAIN = false; scheduleSync(); }
+  });
+  return SYNC_RUNNING;
+}
+/** Appelée après chaque écriture locale. */
+function scheduleSync() {
+  if (SYNC_CHANNEL) SYNC_CHANNEL.postMessage("changed");
+  if (!SYNC?.token) return;
+  setSyncState("pending");
+  clearTimeout(SYNC_TIMER);
+  SYNC_TIMER = setTimeout(syncNow, 1000);
+}
+async function refreshAfterSync(cfgChanged) {
+  if (SYNC_CHANNEL) SYNC_CHANNEL.postMessage("changed");
+  if (isSheetOpen()) SYNC_UI_PENDING = SYNC_UI_PENDING || cfgChanged; // ne pas vider une saisie en cours
+  else if (cfgChanged) return await initUIAfterConfig({ keepDirty: true });
+  await refreshData();
+}
+
+/* ---- État affiché ---- */
+function setSyncState(state, message = "") {
+  const on = !!SYNC?.token;
+  const last = SYNC?.lastSync ? formatTS(SYNC.lastSync).slice(0, 16) : "";
+  const short = { busy: "Synchronisation…", pending: "Envoi en attente", ok: "Synchronisé", error: "Non synchronisé" }[state] || "";
+  $("syncPill").hidden = !on;
+  $("syncPill").dataset.state = state;
+  $("syncPillText").textContent = short;
+  $("syncStatus").textContent = !on
+    ? (SYNC?.repo ? "Déconnecté. Les données restent sur cet appareil." : "Non configuré. Les données restent sur cet appareil seulement.")
+    : state === "error" ? `${message}${last ? ` Dernière synchronisation : ${last}.` : ""}`
+    : state === "ok" ? `Synchronisé avec ${SYNC.repo} · ${last}` : short;
+  $("syncStatus").classList.toggle("warnText", on && state === "error");
+  // Le formulaire ne revient que si le problème vient du jeton; on ne le cache pas pendant une relance.
+  if (!on || state === "ok") $("syncForm").hidden = on;
+  else if (state === "error") $("syncForm").hidden = !/jeton/i.test(message);
+  $("syncActions").hidden = !on;
+}
+function downloadText(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function connectSync() {
+  const repo = $("syncRepo").value.trim().replace(/^https:\/\/github\.com\//i, "").replace(/(\.git)?\/*$/, "");
+  const token = $("syncToken").value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return setStatus("Écris le dépôt sous la forme compte/depot.");
+  if (!token) return setStatus("Colle le jeton GitHub.");
+  $("syncConnectBtn").disabled = true;
+  try {
+    const known = SYNC?.repo === repo ? SYNC : null;
+    const next = { repo, token, base: known?.base || null, sha: null, etag: null, lastSync: known?.lastSync || null };
+    await checkRepo(next);
+    const remote = await fetchRemote(next);
+    if (!next.base && remote.data) {
+      const local = await readLocalData();
+      const hasLocal = local.tx.length || local.achats.length || local.avances.length || local.cfg.goals?.length;
+      if (hasLocal && !sameData(local, remote.data)) {
+        const ok = confirm(
+          `Ce dépôt contient déjà des données.\n\nSur GitHub : ${remote.data.tx.length} transactions\nSur cet appareil : ${local.tx.length} transactions\n\n` +
+          `Remplacer les données de CET APPAREIL par celles de GitHub ?\nUne copie de sécurité sera d'abord téléchargée.`);
+        if (!ok) return setStatus("Connexion annulée. Rien n'a été modifié.");
+        downloadText(await buildBackupJSON(), `avant-synchronisation-${todayISO()}.json`);
+      }
+      next.base = local; // base = état local : tout ce qui est ici cède la place à GitHub
+    }
+    await saveSync(next);
+    $("syncToken").value = "";
+    if (await syncNow()) setStatus("Synchronisation activée ✅");
+  } catch (err) {
+    if (!(err instanceof SyncError)) console.error(err);
+    const msg = err instanceof SyncError ? err.message : "Connexion impossible. Rien n'a été modifié.";
+    $("syncStatus").textContent = msg;
+    setStatus(msg);
+  } finally { $("syncConnectBtn").disabled = false; }
+}
+async function disconnectSync() {
+  if (!confirm("Déconnecter cet appareil ?\n\nLe jeton est effacé d'ici. Les données restent sur cet appareil et sur GitHub.")) return;
+  clearTimeout(SYNC_TIMER);
+  await saveSync({ ...SYNC, token: null, etag: null });
+  setSyncState("off");
+}
+async function initSync() {
+  SYNC = (await dbGet(STORE_CONFIG, "sync"))?.data || null;
+  LAST_SHARED_CFG = stableJSON(sharedCfg(CFG));
+  if (SYNC?.repo) $("syncRepo").value = SYNC.repo;
+  setSyncState(SYNC?.token ? "pending" : "off");
+  if (SYNC?.token) $("syncForm").hidden = true;
+  $("syncConnectBtn").addEventListener("click", connectSync);
+  $("syncNowBtn").addEventListener("click", syncNow);
+  $("syncPill").addEventListener("click", syncNow);
+  $("syncDisconnectBtn").addEventListener("click", disconnectSync);
+  window.addEventListener("online", syncNow);
+  window.addEventListener("focus", syncNow);
+  // En quittant l'application, ce qui attend part tout de suite; au retour, on relit GitHub.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden || SYNC_TIMER) syncNow(); });
+  setInterval(() => { if (!document.hidden) syncNow(); }, SYNC_POLL_MS);
+  if (SYNC_CHANNEL) SYNC_CHANNEL.onmessage = async () => {
+    CFG = { ...CFG, ...(await loadConfig()) };
+    LAST_SHARED_CFG = stableJSON(sharedCfg(CFG));
+    await refreshData();
+  };
+  syncNow();
+}
+
 /* ========================= UI Helpers ========================= */
+const WIDE = window.matchMedia("(min-width:1024px)");
+function isWide() { return WIDE.matches; }
 let TOAST_TIMER = null;
 let TOAST_UNDO = null;
 function toast(msg, undo) {
@@ -962,6 +1410,7 @@ function hideSheet() {
   setEditMode(false);
   EDIT_ID = null;
   resetEntryForm();
+  if (SYNC_UI_PENDING) { SYNC_UI_PENDING = false; initUIAfterConfig({ keepDirty: true }); }
 }
 function openRulesModal() {
   if (isRulesOpen()) return;
@@ -1584,6 +2033,36 @@ function txCardHTML(row) {
     <span class="amt ${row.amount >= 0 ? "pos" : "neg"}">${formatMoney(row.amount)}</span>
   </button>`;
 }
+/** Historique sur PC : tableau, tri en cliquant sur les titres. */
+const TX_COLUMNS = [["date", "Date"], ["desc", "Description"], ["category", "Catégorie"], ["matiere", "Matière"], ["note", "Note"], ["moyenne", "Classe"], ["amount", "Montant"]];
+const NUM_COLUMNS = ["note", "moyenne", "amount"];
+function txTableHTML(rows) {
+  const score = (v, r) => Number.isFinite(v) ? `${v.toLocaleString("fr-CA")}${Number(r.denominator) > 0 && Number(r.denominator) !== 100 ? `/${Number(r.denominator)}` : ""}` : "";
+  return `<table class="txTable"><thead><tr>${TX_COLUMNS.map(([col, label]) => {
+    const on = SORT.col === col;
+    return `<th scope="col" class="${NUM_COLUMNS.includes(col) ? "num" : ""}"${on ? ` aria-sort="${SORT.dir === "asc" ? "ascending" : "descending"}"` : ""}><button type="button" data-sort="${col}">${label}${on ? (SORT.dir === "asc" ? " ↑" : " ↓") : ""}</button></th>`;
+  }).join("")}</tr></thead><tbody>${rows.map(r => `<tr data-tx="${r.id}">
+    <td class="nowrap">${escapeHtml(formatDateFr(r.date))}</td>
+    <td><button class="rowBtn" type="button">${escapeHtml(r.desc || r.category)}</button></td>
+    <td>${escapeHtml([r.category, r.recogType].filter(Boolean).join(" · "))}</td>
+    <td>${escapeHtml(r.matiere || "")}</td>
+    <td class="num">${score(r.note, r)}</td>
+    <td class="num">${score(r.moyenne, r)}</td>
+    <td class="num"><span class="amt ${r.amount >= 0 ? "pos" : "neg"}">${formatMoney(r.amount)}</span></td>
+  </tr>`).join("")}</tbody></table>`;
+}
+/** Accueil sur PC : chiffres du mois en cours. */
+function renderHomeTiles() {
+  const mine = ALL_DATA.filter(r => r.child === ACTIVE_CHILD);
+  const month = mine.filter(r => String(r.date || "").startsWith(todayISO().slice(0, 7)));
+  const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
+  $("homeTiles").innerHTML = [
+    ["Solde", `${childBalance(ACTIVE_CHILD)} $`],
+    ["Gains ce mois-ci", `${sum(month.filter(r => r.amount >= 0))} $`],
+    ["Dépenses ce mois-ci", `${Math.abs(sum(month.filter(r => r.amount < 0)))} $`],
+    ["Transactions du mois", String(month.length)]
+  ].map(([lbl, val]) => `<div class="statTile"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`).join("");
+}
 function applyFilters(data) {
   let arr = data.filter(r => r.child === ACTIVE_CHILD);
   if (FILTER.kind === "gain") arr = arr.filter(r => r.amount >= 0);
@@ -1609,6 +2088,12 @@ function sortData(data) {
     if (col === "date") { va = new Date(va).getTime(); vb = new Date(vb).getTime(); }
     if (col === "createdAt" || col === "updatedAt") { va = normalizeTimestamp(va, 0); vb = normalizeTimestamp(vb, 0); }
     if (col === "amount") { va = parseFloat(va); vb = parseFloat(vb); }
+    if (col === "note" || col === "moyenne") { va = Number.isFinite(a[col]) ? a[col] : -1; vb = Number.isFinite(b[col]) ? b[col] : -1; }
+    if (col === "desc" || col === "category" || col === "matiere") {
+      const c = compareMatieres(String(va), String(vb));
+      if (c) return dir === "asc" ? c : -c;
+      return (b.id || 0) - (a.id || 0);
+    }
     if (va < vb) return dir === "asc" ? -1 : 1;
     if (va > vb) return dir === "asc" ? 1 : -1;
     return (b.id || 0) - (a.id || 0);
@@ -1621,7 +2106,8 @@ function renderTable() {
   const displayed = TX_LIMIT > 0 ? filtered.slice(0, TX_LIMIT) : filtered;
   $("txList").innerHTML = displayed.length === 0
     ? `<div class="emptyMsg">Aucune transaction</div>`
-    : displayed.map(txCardHTML).join("");
+    : isWide() ? txTableHTML(displayed) : displayed.map(txCardHTML).join("");
+  renderHomeTiles();
   const filteredSum = filtered.filter(r => !isNeutralCat(r.category)).reduce((s, r) => s + r.amount, 0);
   $("rowsCount").textContent = `${totalFiltered} transaction(s)${TX_LIMIT > 0 && totalFiltered > TX_LIMIT ? ", " + displayed.length + " affichée(s)" : ""}`;
   $("filteredTotal").textContent = `${filteredSum} $`;
@@ -2167,6 +2653,8 @@ function renderGoals() {
         <div class="itemActions"><button class="dangerBtn" type="button" data-goal-del="${escapeHtml(g.id)}">Supprimer</button></div>
       </div>`;
     }).join("");
+  $("homeGoals").innerHTML = $("goalsList").innerHTML;
+  $("homeGoalsWrap").hidden = goals.length === 0;
 }
 
 /* ========================= Statistiques ========================= */
@@ -2264,9 +2752,11 @@ function renderMonthChart(months) {
   });
   const sumText = months.map(m => `${formatMonth(m.key, true)} : gains ${m.gains} $, dépenses ${m.debits} $`).join(" ; ");
   $("monthChart").innerHTML = `<svg class="chartSvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(sumText)}">${svg}</svg>`;
+  $("homeMonthChart").innerHTML = $("monthChart").innerHTML;
   const a = months[active];
   const net = a.gains - a.debits;
   $("monthReadout").innerHTML = `<strong>${escapeHtml(formatMonth(a.key, true))}</strong> : gains ${a.gains} $ · dépenses ${a.debits} $ · net ${formatMoney(net)}`;
+  $("homeMonthReadout").innerHTML = $("monthReadout").innerHTML;
   $("monthTable").innerHTML = `<table class="miniTable"><tbody>
     <tr><td class="muted">Mois</td><td class="muted">Gains</td><td class="muted">Dépenses</td></tr>
     ${months.slice().reverse().map(m => `<tr><td>${escapeHtml(formatMonth(m.key, true))}</td><td>${m.gains} $</td><td>${m.debits} $</td></tr>`).join("")}
@@ -2602,6 +3092,14 @@ async function importJSON(file) {
   normalizeCfgExtras(cfg);
 
   const newTx = [], newLog = [], newAchats = [], newAvances = [];
+  // Garder les identifiants du fichier : sinon l'import recréerait tout sur les autres appareils.
+  const keepId = (used) => (value) => {
+    const n = Number(value);
+    const id = Number.isSafeInteger(n) && n > 0 && !used.has(n) ? n : newId();
+    used.add(id);
+    return id;
+  };
+  const txId = keepId(new Set()), logId = keepId(new Set());
   for (const r of payload.tx) {
     const safe = {
       child: FIXED_KIDS.includes(String(r.child)) ? String(r.child) : FIXED_KIDS[0],
@@ -2622,11 +3120,12 @@ async function importJSON(file) {
     };
     // Un paiement sans description reste valide : il ne doit pas disparaître à la restauration.
     if (!safe.date || !safe.category || !Number.isFinite(safe.amount) || (!safe.desc && !isPaiementCat(safe.category))) continue;
+    safe.id = txId(r.id);
     newTx.push(safe);
   }
   if (Array.isArray(payload.log)) {
     for (const l of payload.log) {
-      newLog.push({ ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || "") });
+      newLog.push({ id: logId(l.id), ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || "") });
     }
   }
   // Restaurer achats (version 2+) — IDs originaux préservés pour garder les liens avec les transactions
@@ -2816,6 +3315,7 @@ async function init() {
   if (kidParam === "lily") ACTIVE_CHILD = "Lily-Rose";
   else if (kidParam === "victor") ACTIVE_CHILD = "Victor";
 
+  if (isWide()) { TX_LIMIT = 100; $("txLimitSelect").value = "100"; }
   await initUIAfterConfig();
 
   // Navigation
@@ -2886,17 +3386,38 @@ async function init() {
     renderTable();
   });
 
+  $("txList").addEventListener("click", (e) => {
+    const head = e.target.closest("[data-sort]");
+    if (head) {
+      const col = head.dataset.sort;
+      const first = col === "date" || NUM_COLUMNS.includes(col) ? "desc" : "asc";
+      SORT = { col, dir: SORT.col === col ? (SORT.dir === "asc" ? "desc" : "asc") : first };
+      $("sortSelect").value = `${SORT.col}:${SORT.dir}`;
+      return renderTable();
+    }
+    const row = e.target.closest("[data-tx]");
+    if (row) editRecord(Number(row.dataset.tx));
+  });
+
+  // PC : raccourcis clavier et passage du tableau aux cartes selon la largeur
+  WIDE.addEventListener("change", renderTable);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (isRulesOpen()) closeRulesModal(); else closeSheet(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || isSheetOpen() || isRulesOpen() || e.target.closest("input,select,textarea")) return;
+    if (e.key.toLowerCase() === "n") { e.preventDefault(); openEntry(); }
+  });
+
   // Achats et avances
   $("addAchatBtn").addEventListener("click", addAchat);
   $("addAvanceBtn").addEventListener("click", addAvance);
   $("addGoalBtn").addEventListener("click", addGoal);
-  $("goalsList").addEventListener("click", (e) => {
+  for (const id of ["goalsList", "homeGoals"]) $(id).addEventListener("click", (e) => {
     const btn = e.target.closest("[data-goal-del]");
     if (btn) deleteGoal(btn.dataset.goalDel);
   });
 
   // Statistiques
-  $("monthChart").addEventListener("click", (e) => {
+  for (const id of ["monthChart", "homeMonthChart"]) $(id).addEventListener("click", (e) => {
     const hit = e.target.closest("[data-month]");
     if (!hit) return;
     STATS_MONTH = hit.dataset.month;
@@ -2959,6 +3480,7 @@ async function init() {
   window.addEventListener("beforeunload", (e) => {
     if (dirtySettingsSections().length) { e.preventDefault(); e.returnValue = ""; }
   });
+  await initSync();
 }
 
 init();
