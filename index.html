@@ -550,7 +550,7 @@
       <div id="statTiles" class="statTiles"></div>
       <div class="card">
         <h2 class="chartTitle">Gains et dépenses par mois</h2>
-        <div class="muted">12 derniers mois, selon le jour de l'ajout ou de la dernière mise à jour. Touche un mois pour voir ses journées.</div>
+        <div class="muted">12 derniers mois, selon le jour de l'ajout. Une mise à jour compte seulement pour la différence de montant. Touche un mois pour voir ses journées.</div>
         <div class="legend">
           <span class="legendKey"><span class="swatch" style="background:var(--viz-gain)"></span>Gains</span>
           <span class="legendKey"><span class="swatch" style="background:var(--viz-debit)"></span>Dépenses</span>
@@ -2706,11 +2706,8 @@ function localDay(ts) {
   const d = new Date(ts), pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-/** Moment où une transaction compte : sa dernière mise à jour, sinon son ajout.
-    Tous les gains par jour et par mois en dépendent. La date de l'événement ne sert qu'aux recherches,
-    aux doublons et à l'évolution des notes par matière. */
+/** Dernier moment où une transaction a été touchée : sa mise à jour, sinon son ajout. */
 function entryTime(r) { return normalizeTimestamp(r.updatedAt, 0) || normalizeTimestamp(r.createdAt, 0); }
-function entryDay(r) { const ts = entryTime(r); return ts > 0 ? localDay(ts) : ""; }
 /** Transaction supprimée, d'après le journal. Les suppressions d'avant la version 17 n'ont gardé que le titre et le montant. */
 function deletedRow(l) {
   const [child, category, ...rest] = String(l.details).slice("Suppression: ".length).split(" | ");
@@ -2745,6 +2742,22 @@ function amountChanges(r) {
     return { ts: l.ts, from, to: l.amount };
   });
   return prev === r.amount ? changes : []; // journal incomplet : on ne devine pas
+}
+/** L'argent d'une transaction, jour par jour : le montant d'origine au jour de l'ajout, puis seulement la différence au jour
+    de chaque mise à jour. Les gains et dépenses par jour et par mois en dépendent. La date de l'événement ne sert qu'aux
+    recherches, aux doublons et à l'évolution des notes par matière. */
+const MONEY_EVENTS = new WeakMap(); // vidé de lui-même : refreshData recrée les transactions
+function moneyEvents(r) {
+  if (MONEY_EVENTS.has(r)) return MONEY_EVENTS.get(r);
+  const steps = amountChanges(r).filter(c => c.from !== null && c.from !== c.to);
+  const origin = r.amount - steps.reduce((s, c) => s + c.to - c.from, 0);
+  const events = [{ ts: normalizeTimestamp(r.createdAt, 0), from: 0, to: origin, added: true }, ...steps].filter(e => e.ts > 0).map(e => ({
+    day: localDay(e.ts), added: !!e.added,
+    // Une dépense corrigée à la baisse réduit les dépenses du jour; ce n'est pas un gain.
+    gains: Math.max(e.to, 0) - Math.max(e.from, 0), debits: Math.max(-e.to, 0) - Math.max(-e.from, 0)
+  }));
+  MONEY_EVENTS.set(r, events);
+  return events;
 }
 /** Ce qui a été ajouté, mis à jour ou supprimé dans la période. La date du travail n'est jamais prise en compte.
     Une mise à jour ne compte que pour la différence de montant : le reste a déjà compté à l'ajout. */
@@ -2981,6 +2994,7 @@ function openPortalSettings(e) {
 async function refreshData() {
   await backfillMissingCreatedAt();
   const fallback = defaultCreatedAtNoon();
+  REPORT_LOG = await dbGetAll(STORE_LOG); // avant les transactions : les gains par jour en dépendent
   ALL_DATA = (await dbGetAll(STORE_TX)).map(r => ({
     ...r,
     amount: Math.round(Number(r.amount || 0)),
@@ -3113,13 +3127,13 @@ function txTableHTML(rows) {
 /** Accueil sur PC : chiffres du mois en cours. */
 function renderHomeTiles() {
   const mine = ALL_DATA.filter(r => r.child === ACTIVE_CHILD);
-  const month = mine.filter(r => entryDay(r).startsWith(todayISO().slice(0, 7)));
-  const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
+  const month = mine.flatMap(moneyEvents).filter(e => e.day.startsWith(todayISO().slice(0, 7)));
+  const sum = (key) => month.reduce((s, e) => s + e[key], 0);
   $("homeTiles").innerHTML = [
     [`Solde de ${ACTIVE_CHILD}`, `${childBalance(ACTIVE_CHILD)} $`],
-    ["Gains ce mois-ci", `${sum(month.filter(r => r.amount >= 0))} $`],
-    ["Dépenses ce mois-ci", `${Math.abs(sum(month.filter(r => r.amount < 0)))} $`],
-    ["Transactions du mois", String(month.length)]
+    ["Gains ce mois-ci", `${sum("gains")} $`],
+    ["Dépenses ce mois-ci", `${sum("debits")} $`],
+    ["Ajouts du mois", String(month.filter(e => e.added).length)]
   ].map(([lbl, val], i) => `<div class="statTile${i ? "" : " balance"}"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`).join("");
 }
 function applyFilters(data) {
@@ -3797,12 +3811,12 @@ function renderStats() {
   const keys = lastMonthKeys(12);
   const months = keys.map(key => ({ key, gains: 0, debits: 0, days: {} }));
   const byKey = Object.fromEntries(months.map(m => [m.key, m]));
-  for (const r of mine) {
-    const day = entryDay(r), m = byKey[day.slice(0, 7)];
+  for (const { day, gains, debits } of mine.flatMap(moneyEvents)) {
+    const m = byKey[day.slice(0, 7)];
     if (!m) continue;
-    const d = m.days[day] = m.days[day] || { gains: 0, debits: 0, n: 0 };
-    d.n++;
-    if (r.amount >= 0) { m.gains += r.amount; d.gains += r.amount; } else { m.debits += -r.amount; d.debits += -r.amount; }
+    const d = m.days[day] = m.days[day] || { gains: 0, debits: 0 };
+    m.gains += gains; d.gains += gains;
+    m.debits += debits; d.debits += debits;
   }
   const totalGains = months.reduce((s, m) => s + m.gains, 0);
   const totalDebits = months.reduce((s, m) => s + m.debits, 0);
@@ -3872,7 +3886,7 @@ function renderMonthChart(months) {
   $("dayTable").innerHTML = days.length ? `<table class="miniTable"><tbody>
     <tr><td class="muted">Jour</td><td class="muted">Gains</td><td class="muted">Dépenses</td></tr>
     ${days.map(([day, d]) => `<tr><td>${escapeHtml(formatDateFr(day))}</td><td>${d.gains} $</td><td>${d.debits} $</td></tr>`).join("")}
-  </tbody></table>` : `<div class="emptyMsg">Rien n'a été ajouté ni mis à jour ce mois-là.</div>`;
+  </tbody></table>` : `<div class="emptyMsg">Aucun argent ajouté ni retiré ce mois-là.</div>`;
   $("monthTable").innerHTML = `<table class="miniTable"><tbody>
     <tr><td class="muted">Mois</td><td class="muted">Gains</td><td class="muted">Dépenses</td></tr>
     ${months.slice().reverse().map(m => `<tr><td>${escapeHtml(formatMonth(m.key, true))}</td><td>${m.gains} $</td><td>${m.debits} $</td></tr>`).join("")}
@@ -4304,7 +4318,7 @@ async function importJSON(file) {
   setStatus(ignored > 0 ? `Import terminé ✅ (${ignored} transaction(s) ignorée(s))` : "Import terminé ✅");
 }
 async function clearLog() {
-  if (!confirm("Vider le journal des actions ?")) return;
+  if (!confirm("Vider le journal des actions ?\n\nLes anciens montants y sont gardés. Sans eux, une note modifiée comptera en entier au jour de son ajout dans Stats et dans le rapport. Les soldes ne changent pas.")) return;
   await dbClear(STORE_LOG);
   await refreshData();
   setStatus("Journal vidé ✅");
