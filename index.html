@@ -933,7 +933,7 @@
             <div><label for="repFrom">Du</label><input id="repFrom" type="date" /></div>
             <div><label for="repTo">Au</label><input id="repTo" type="date" /></div>
           </div>
-          <div><label for="repBasis">Selon</label><select id="repBasis"><option value="entry">La date de saisie</option><option value="date">La date du travail</option></select></div>
+          <div class="hint">Le rapport prend les notes ajoutées, mises à jour ou supprimées pendant cette période, peu importe la date du travail.</div>
           <label class="rowBetween" style="margin:0;">Inclure les autres transactions<input id="repOthers" type="checkbox" style="width:22px;height:22px;" /></label>
           <div><label for="repRecipients">Destinataires</label><textarea id="repRecipients" style="min-height:72px;" spellcheck="false"></textarea></div>
           <div><label for="repSubject">Objet</label><input id="repSubject" type="text" maxlength="150" /></div>
@@ -1187,8 +1187,8 @@ async function saveConfig(cfg) {
 }
 
 /* ========================= Logging ========================= */
-async function logAction(actionName, amount, details) {
-  await dbAdd(STORE_LOG, { ts: Date.now(), action: actionName, amount: amount, details: details || "" });
+async function logAction(actionName, amount, details, tx) {
+  await dbAdd(STORE_LOG, { ts: Date.now(), action: actionName, amount: amount, details: details || "", ...(tx ? { tx } : {}) });
 }
 
 /* ========================= Synchronisation GitHub =========================
@@ -2598,6 +2598,7 @@ function initImport() {
 const MAIL_BASE = "https://script.google.com";
 let MAIL = { url: "", key: "" };
 let REPORT_SENDING = false;
+let REPORT_LOG = [];          // journal, pour retrouver les suppressions
 let REPORT_TOUCHED = false;   // objet modifié à la main
 const MAIL_SCRIPT = `// R-compense : envoi des rapports avec ton Gmail.
 const CLE = "__CLE__";
@@ -2689,14 +2690,34 @@ function localDay(ts) {
   const d = new Date(ts), pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-/** basis « entry » : saisi ou modifié dans la période; « date » : date du travail dans la période. */
+/** Transaction supprimée, d'après le journal. Les suppressions d'avant la version 17 n'ont gardé que le titre et le montant. */
+function deletedRow(l) {
+  const [child, category, ...rest] = String(l.details).slice("Suppression: ".length).split(" | ");
+  const full = l.tx && typeof l.tx === "object" ? l.tx : null;
+  const hasSubject = rest.length > 1 && (category.toLowerCase().trim() === "école" || isRecogCat(category));
+  return full
+    ? { ...full, child: String(full.child || ""), category: String(full.category || ""), date: String(full.date || ""), amount: -l.amount }
+    : { id: null, child, category, matiere: hasSubject ? rest[0] : null, desc: rest.slice(hasSubject ? 1 : 0).join(" | "), date: "", amount: -l.amount, partial: true };
+}
+const REPORT_KINDS = { add: ["Ajoutée", "#0f6b4f"], update: ["Mise à jour", "#8a4b00"], delete: ["Supprimée", "#b42318"] };
+/** Ce qui a été ajouté, mis à jour ou supprimé dans la période. La date du travail n'est jamais prise en compte. */
 function reportRows(child, opt) {
-  const inside = (day) => day >= opt.from && day <= opt.to;
-  return ALL_DATA.filter(r => {
-    if (r.child !== child || (!opt.others && !isResultCat(r.category))) return false;
-    if (opt.basis === "date") return inside(r.date);
-    return [r.createdAt, r.updatedAt].some(v => { const ts = normalizeTimestamp(v, 0); return ts > 0 && inside(localDay(ts)); });
-  }).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id);
+  const inside = (v) => { const ts = normalizeTimestamp(v, 0), day = ts > 0 ? localDay(ts) : ""; return day >= opt.from && day <= opt.to; };
+  const wanted = (r) => r.child === child && (opt.others || isResultCat(r.category));
+  const rows = [];
+  for (const r of ALL_DATA) {
+    if (!wanted(r)) continue;
+    const kind = inside(r.createdAt) ? "add" : r.updatedAt && inside(r.updatedAt) ? "update" : null;
+    if (kind) rows.push({ ...r, kind });
+  }
+  const present = new Set(ALL_DATA.map(r => r.id));
+  for (const l of REPORT_LOG) {
+    if (l.action !== "DELETE" || !String(l.details).startsWith("Suppression: ") || !inside(l.ts)) continue;
+    const r = deletedRow(l);
+    if (wanted(r) && !(r.id && present.has(r.id))) rows.push({ ...r, kind: "delete" });
+  }
+  const order = Object.keys(REPORT_KINDS);
+  return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id || 0) - (b.id || 0)));
 }
 function fmtNum(n) { return n.toLocaleString("fr-CA", { maximumFractionDigits: 1 }); }
 /** Valeur affichée d'une note ou d'une moyenne; une moyenne de 0 veut dire « jamais saisie ». */
@@ -2707,7 +2728,7 @@ function reportScore(value, den, isAverage) {
 }
 function reportLine(r) {
   const den = Number(r.denominator) || 100;
-  const graded = !isRecogCat(r.category) && isResultCat(r.category);
+  const graded = !r.partial && !isRecogCat(r.category) && isResultCat(r.category);
   const note = graded ? reportScore(r.note, den, false) : null, avg = graded ? reportScore(r.moyenne, den, true) : null;
   const diff = note && avg ? Math.round((note.pct - avg.pct) * 10) / 10 : null;
   const extra = [r.recogType, isBulletinCat(r.category) && r.nb100 ? `${r.nb100} matière${r.nb100 > 1 ? "s" : ""} à 100 %` : ""].filter(Boolean).join(" · ");
@@ -2722,7 +2743,7 @@ function buildReport(opt) {
   const kids = FIXED_KIDS.map(child => {
     const all = reportRows(child, opt).map(reportLine);
     const results = all.filter(l => isResultCat(l.r.category)), others = all.filter(l => !isResultCat(l.r.category));
-    const compared = results.filter(l => l.diff !== null && !isBulletinCat(l.r.category));
+    const compared = results.filter(l => l.diff !== null && l.r.kind !== "delete" && !isBulletinCat(l.r.category));
     const mean = (pick) => compared.reduce((s, l) => s + pick(l), 0) / compared.length;
     return {
       child, results, others, balance: childBalance(child),
@@ -2731,7 +2752,7 @@ function buildReport(opt) {
     };
   });
   const count = kids.reduce((s, k) => s + k.results.length + k.others.length, 0);
-  const scope = `${opt.basis === "entry" ? "Saisis ou modifiés" : "Travaux datés"} ${periodText(opt)}`;
+  const scope = `${opt.others ? "Transactions" : "Notes"} ajoutées, mises à jour ou supprimées ${periodText(opt)}`;
   const body = reportHTML(kids, scope);
   return { kids, count, scope, body, html: `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;background:#ffffff;">${body}</body></html>`, text: reportPlain(kids, scope) };
 }
@@ -2743,26 +2764,28 @@ function reportHTML(kids, scope) {
   const score = (x) => x.text.split(" (").map(t => e(t.replace(")", "")).replace(/\s/g, "&nbsp;")).join("<br>");
   const num = "text-align:right;white-space:nowrap;";
   const money = (n) => `<span style="color:${n < 0 ? "#b42318" : "#0f6b4f"};font-weight:bold;white-space:nowrap;">${formatMoney(n)}</span>`;
+  const title = (l) => { const t = e(l.r.desc || l.r.category); return l.r.kind === "delete" ? `<s>${t}</s>` : t; };
+  const kind = (l) => `<b style="color:${REPORT_KINDS[l.r.kind][1]};">${REPORT_KINDS[l.r.kind][0]}</b>`;
   const table = (head, rows) => `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 14px;"><tr>${head}</tr>${rows}</table>`;
   const section = (k) => {
     const color = k.child === "Victor" ? "#1b5aae" : "#a8235f";
     const results = k.results.length ? table(
       th("Travail") + th("Note", 1) + th("Groupe", 1) + th("Écart", 1) + th("Montant", 1),
-      k.results.map(l => `<tr>${td(`${e(l.r.desc || l.r.category)}<br><span style="font-size:12px;color:#5e5678;">${[l.subject, formatDateFr(l.r.date), l.extra].filter(Boolean).map(e).join(" · ")}</span>`)}${td(l.note ? `<b>${score(l.note)}</b>` : "—", num)}${td(l.avg ? score(l.avg) : l.graded ? "non<br>saisie" : "—", num)}${td(l.diffText || "—", `${num}color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
-    ) : `<p style="color:#5e5678;">Aucun résultat pour cette période.</p>`;
+      k.results.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.subject, l.r.date && formatDateFr(l.r.date), l.extra].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(l.note ? `<b>${score(l.note)}</b>` : "—", num)}${td(l.avg ? score(l.avg) : l.graded ? "non<br>saisie" : "—", num)}${td(l.diffText || "—", `${num}color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
+    ) : `<p style="color:#5e5678;">Aucune note ajoutée, mise à jour ou supprimée.</p>`;
     const average = k.average ? `<p style="margin:0 0 8px;">Moyenne des ${k.average.n} travaux : <b>${fmtNum(k.average.note)} %</b>, groupe : <b>${fmtNum(k.average.avg)} %</b></p>` : "";
     const others = k.others.length ? `<h3 style="font-size:15px;margin:14px 0 0;">Autres transactions</h3>${table(
       th("Description") + th("Montant", 1),
-      k.others.map(l => `<tr>${td(`${e(l.r.desc || l.r.category)}<br><span style="font-size:12px;color:#5e5678;">${e(l.r.category)} · ${e(formatDateFr(l.r.date))}</span>`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
+      k.others.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.r.category, l.r.date && formatDateFr(l.r.date)].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
     return `<h2 style="font-size:19px;margin:26px 0 4px;padding-bottom:6px;border-bottom:3px solid ${color};color:${color};">${e(k.child)}</h2>${results}${average}${others}<p style="margin:0;">Total de la période : ${money(k.total)} &nbsp;·&nbsp; Solde actuel : <b>${k.balance} $</b></p>`;
   };
   return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}<br>Groupe = moyenne du groupe</p>${kids.map(section).join("")}</div>`;
 }
 function reportPlain(kids, scope) {
-  const line = (l) => `- ${formatDateFr(l.r.date)} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${formatMoney(l.r.amount)}`;
+  const line = (l) => `- ${REPORT_KINDS[l.r.kind][0]}${l.r.date ? ` | ${formatDateFr(l.r.date)}` : ""} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${formatMoney(l.r.amount)}`;
   return `Rapport R-compense\n${scope}\n\n${kids.map(k => [
     k.child.toUpperCase(),
-    ...(k.results.length ? k.results.map(line) : ["Aucun résultat pour cette période."]),
+    ...(k.results.length ? k.results.map(line) : ["Aucune note ajoutée, mise à jour ou supprimée."]),
     ...(k.average ? [`Moyenne des ${k.average.n} travaux : ${fmtNum(k.average.note)} %, groupe : ${fmtNum(k.average.avg)} %`] : []),
     ...(k.others.length ? ["Autres transactions", ...k.others.map(line)] : []),
     `Total de la période : ${formatMoney(k.total)} | Solde actuel : ${k.balance} $`
@@ -2771,10 +2794,11 @@ function reportPlain(kids, scope) {
 
 /* ---- Fenêtre ---- */
 function isReportOpen() { return $("reportModal").classList.contains("open"); }
-function openReport() {
+async function openReport() {
   if (isReportOpen() || isImportOpen() || isSheetOpen() || !confirmLeaveSettings()) return;
+  REPORT_LOG = await dbGetAll(STORE_LOG);
+  if (isReportOpen() || isImportOpen() || isSheetOpen()) return;
   $("repFrom").value = $("repTo").value = todayISO();
-  $("repBasis").value = "entry";
   $("repOthers").checked = false;
   $("repRecipients").value = reportRecipients().join(", ");
   REPORT_TOUCHED = false;
@@ -2792,7 +2816,7 @@ function showReportPreview(report) {
   box.scrollTop = 0;
 }
 function readReportOptions() {
-  const opt = { from: $("repFrom").value, to: $("repTo").value, basis: $("repBasis").value, others: $("repOthers").checked };
+  const opt = { from: $("repFrom").value, to: $("repTo").value, others: $("repOthers").checked };
   return opt.from && opt.to && opt.from <= opt.to ? opt : null;
 }
 function renderReport() {
@@ -2816,8 +2840,11 @@ function setReportPeriod(kind) {
   renderReport();
 }
 async function sendReport() {
+  if (REPORT_SENDING) return;
+  REPORT_SENDING = true;
+  try { REPORT_LOG = await dbGetAll(STORE_LOG); } finally { REPORT_SENDING = false; }
   const ready = renderReport();
-  if (!ready || REPORT_SENDING || !MAIL.url || !MAIL.key) return;
+  if (!ready || !isReportOpen() || !MAIL.url || !MAIL.key) return;
   const subject = $("repSubject").value.trim() || "Rapport R-compense";
   REPORT_SENDING = true;
   renderReport();
@@ -2844,7 +2871,7 @@ async function initReport() {
   $("repCloseBtn").addEventListener("click", closeReport);
   $("repSendBtn").addEventListener("click", sendReport);
   $("repSubject").addEventListener("input", () => { REPORT_TOUCHED = true; });
-  for (const id of ["repFrom", "repTo", "repBasis", "repOthers"]) $(id).addEventListener("change", renderReport);
+  for (const id of ["repFrom", "repTo", "repOthers"]) $(id).addEventListener("change", renderReport);
   $("repRecipients").addEventListener("input", renderReport);
   $("reportModal").querySelectorAll("[data-period]").forEach(b => b.addEventListener("click", () => setReportPeriod(b.dataset.period)));
   $("repSetupBtn").addEventListener("click", () => {
@@ -2916,7 +2943,7 @@ async function deleteRecord(id) {
   const rec = await dbGet(STORE_TX, id);
   if (!rec) return;
   await dbDelete(STORE_TX, id);
-  await logAction("DELETE", rec.amount, `Suppression: ${rec.child} | ${rec.category}${rec.matiere ? " | " + rec.matiere : ""} | ${rec.desc}`);
+  await logAction("DELETE", rec.amount, `Suppression: ${rec.child} | ${rec.category}${rec.matiere ? " | " + rec.matiere : ""} | ${rec.desc}`, rec);
   // Si cette transaction était en modification, enregistrer la recréerait.
   if (EDIT_MODE && EDIT_ID === id) closeSheet();
   await refreshData();
@@ -4102,7 +4129,7 @@ async function importJSON(file) {
   }
   if (Array.isArray(payload.log)) {
     for (const l of payload.log) {
-      newLog.push({ id: logId(l.id), ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || "") });
+      newLog.push({ id: logId(l.id), ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || ""), ...(l.tx && typeof l.tx === "object" ? { tx: l.tx } : {}) });
     }
   }
   // Restaurer achats (version 2+) — IDs originaux préservés pour garder les liens avec les transactions
