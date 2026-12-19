@@ -3711,7 +3711,7 @@ function renderStats() {
     .filter(r => (r.category || "").toLowerCase().trim() === "école" && Number.isFinite(r.note))
     .map(r => {
       const den = Number(r.denominator) > 0 ? Number(r.denominator) : 100;
-      return { ...r, pct: r.note * 100 / den, classPct: Number.isFinite(r.moyenne) ? r.moyenne * 100 / den : null, subject: r.matiere || "Sans matière" };
+      return { ...r, pct: r.note * 100 / den, classPct: r.moyenne > 0 ? r.moyenne * 100 / den : null, subject: r.matiere || "Sans matière" };
     })
     .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.id || 0) - (b.id || 0));
   const overall = school.length ? Math.round(school.reduce((s, r) => s + r.pct, 0) / school.length) : null;
