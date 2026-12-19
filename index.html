@@ -239,7 +239,20 @@
     #syncPill[data-state="error"] { color:var(--warn); }
     #syncPill[data-state="error"]::before { background:var(--warn); }
     #syncForm[hidden], #syncActions[hidden], #homeGoalsWrap[hidden] { display:none; }
-    .wideOnly, #importNotesBtn { display:none; }
+    .wideOnly, #importNotesBtn, #reportBtn, #mailCard { display:none; }
+    #reportModal { display:none; position:fixed; inset:0; z-index:50; align-items:center; justify-content:center; background:rgba(15,8,35,.6); }
+    #reportModal.open { display:flex; }
+    #reportBox { width:min(1240px,calc(100vw - 64px)); height:min(820px,calc(100dvh - 64px)); display:flex; flex-direction:column; border-radius:22px; background:var(--card); box-shadow:0 20px 60px rgba(15,8,35,.45); }
+    #repBody { flex:1; min-height:0; overflow-y:auto; display:grid; grid-template-columns:320px minmax(0,1fr); gap:24px; padding:4px 28px 20px; }
+    #repPreview { width:100%; height:100%; min-height:300px; overflow:auto; padding:16px; border:1px solid var(--line); border-radius:12px; background:#fff; color-scheme:light; }
+    #repSetup { border-color:var(--warn); }
+    #repSetup[hidden] { display:none; }
+    .btnRow3 { display:flex; flex-wrap:wrap; gap:8px; }
+    #repStatus { flex:1; align-self:center; text-align:right; }
+    #repSendBtn { min-width:220px; min-height:52px; }
+    #repSendBtn:disabled { opacity:.5; cursor:default; }
+    .mailSteps { margin:8px 0 0; padding-left:20px; font-size:14px; line-height:1.5; }
+    .mailSteps a { color:var(--accent); }
     #importModal { display:none; position:fixed; inset:0; z-index:50; align-items:center; justify-content:center; background:rgba(15,8,35,.6); }
     #importModal.open { display:flex; }
     #importBox { width:min(1240px,calc(100vw - 64px)); max-height:calc(100dvh - 64px); display:flex; flex-direction:column; border-radius:22px; background:var(--card); box-shadow:0 20px 60px rgba(15,8,35,.45); }
@@ -248,7 +261,8 @@
     #impText { min-height:300px; font-size:14px; resize:vertical; }
     .impTable { width:100%; border-collapse:collapse; table-layout:fixed; font-size:14px; }
     .impTable th { padding:8px 6px; text-align:left; font-size:13px; font-weight:600; color:var(--muted); position:sticky; top:-4px; z-index:1; background:var(--card); }
-    .impTable th:nth-child(1) { width:172px; } .impTable th:nth-child(2) { width:158px; } .impTable th:nth-child(4) { width:84px; } .impTable th:nth-child(5), .impTable th:nth-child(6) { width:104px; }
+    .impTable th:nth-child(1) { width:172px; } .impTable th:nth-child(2) { width:158px; } .impTable th:nth-child(4) { width:88px; } .impTable th:nth-child(5) { width:76px; } .impTable th:nth-child(6), .impTable th:nth-child(7) { width:104px; }
+    .impPct { margin-top:4px; white-space:nowrap; }
     .impTable td { padding:10px 6px; border-top:1px solid var(--line); vertical-align:top; }
     .impTable input, .impTable select { min-height:42px !important; font-size:14px !important; }
     .impTable tr.skip td:not(:first-child) > input { opacity:.5; }
@@ -268,8 +282,10 @@
       #kidSwitch { grid-template-columns:minmax(0,1fr); }
       .kidBtn { display:flex; justify-content:space-between; align-items:center; padding:6px 14px; }
       .kidName { font-size:15px; }
+      .kidBal { font-size:28px; }
       #addBtn, #addBtn[hidden] { display:flex; }
-      #importNotesBtn { display:block; width:100%; margin-top:8px; min-height:44px; }
+      #importNotesBtn, #reportBtn { display:block; width:100%; margin-top:8px; min-height:44px; }
+      #mailCard { display:block; }
       #tabBar { grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:4px; padding:8px 16px 16px; border-top:0; border-right:1px solid var(--line); overflow-y:auto; }
       .tabBtn { flex:none; min-height:46px; padding:0 12px; flex-direction:row; justify-content:flex-start; gap:12px; font-size:15px; border-radius:12px; }
       .tabBtn:hover, .tabBtn[aria-current="page"] { background:var(--field); }
@@ -281,13 +297,17 @@
 
       .screen[data-screen="home"].active { display:grid; grid-template-columns:minmax(0,3fr) minmax(320px,2fr); grid-auto-flow:dense; align-items:start; }
       #homeTiles, #backupBanner { grid-column:1 / -1; }
-      #homeTiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+      #homeTiles { display:grid; grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)); gap:12px; }
       #homeRecent { grid-column:1; }
       #homeRight { grid-column:2; display:flex; flex-direction:column; gap:18px; min-width:0; }
       #homeSide { display:flex; flex-direction:column; gap:18px; }
       .statTile { padding:14px 16px; }
       .statTile .lbl { font-size:13px; }
       .statTile .val { font-size:24px; }
+      #homeTiles .statTile { display:flex; flex-direction:column; justify-content:center; }
+      #homeTiles .balance { padding:18px 24px; border-color:transparent; background:var(--accent); color:var(--on-accent); }
+      #homeTiles .balance .lbl { font-size:16px; font-weight:600; color:inherit; }
+      #homeTiles .balance .val { font-size:clamp(40px,3.6vw,52px); line-height:1.1; white-space:nowrap; }
 
       #moreFilters { border:1px solid var(--line); border-radius:16px; padding:0 14px; background:var(--card); }
       .txTable { width:100%; border-collapse:separate; border-spacing:0; border:1px solid var(--line); border-radius:16px; background:var(--card); overflow:hidden; font-size:14px; }
@@ -339,6 +359,7 @@
       <span id="addBtnLabel">Ajouter</span>
     </button>
     <button id="importNotesBtn" class="secondaryBtn" type="button">Importer des notes</button>
+    <button id="reportBtn" class="secondaryBtn" type="button">Envoyer un rapport</button>
     <button id="syncPill" type="button" title="Synchroniser et actualiser" data-state="off">
       <span id="syncPillText" role="status">Actualiser</span>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg>
@@ -552,6 +573,33 @@
           <button id="syncNowBtn" class="secondaryBtn" type="button">Synchroniser</button>
           <button id="syncDisconnectBtn" class="secondaryBtn" type="button">Déconnecter</button>
         </div>
+      </div>
+
+      <div id="mailCard" class="card">
+        <details id="mailDetails" data-section="mail">
+          <summary>Rapport par courriel<span class="dirtyBadge" hidden>Non enregistré</span></summary>
+          <div class="detailsBody">
+            <div><label for="mailTo">Destinataires par défaut (une adresse par ligne)</label><textarea id="mailTo" style="min-height:84px;" autocomplete="off" spellcheck="false"></textarea></div>
+            <div><label for="mailKey">Clé d'envoi</label><input id="mailKey" type="password" autocomplete="off" placeholder="Créée toute seule avec « Copier le script »" /></div>
+            <div><label for="mailUrl">Adresse du script Google</label><input id="mailUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" /></div>
+            <div class="hint" style="margin:0;">Les destinataires suivent la synchronisation privée. La clé et l'adresse du script restent sur cet appareil.</div>
+            <button id="saveMailBtn" class="secondaryBtn" type="button">Enregistrer</button>
+            <div class="btnGrid">
+              <button id="mailCopyBtn" class="secondaryBtn" type="button">Copier le script</button>
+              <button id="mailTestBtn" class="secondaryBtn" type="button">Tester la connexion</button>
+            </div>
+            <details>
+              <summary>Première installation (une seule fois)</summary>
+              <ol class="mailSteps">
+                <li>Clique sur « Copier le script ».</li>
+                <li>Ouvre <a href="https://script.new" target="_blank" rel="noopener">script.new</a> avec le compte Gmail qui enverra les rapports. Efface tout et colle le script, puis enregistre.</li>
+                <li>Déployer → Nouveau déploiement → type « Application Web ». Exécuter en tant que : Moi. Qui a accès : Tout le monde.</li>
+                <li>Autorise le script : il demande seulement le droit d'envoyer des courriels.</li>
+                <li>Copie l'URL de l'application Web (elle finit par /exec), colle-la ci-dessus, enregistre, puis teste la connexion.</li>
+              </ol>
+            </details>
+          </div>
+        </details>
       </div>
 
       <div class="card stack">
@@ -817,7 +865,7 @@
       </div>
       <div id="impStep2" class="impBody" hidden>
         <table class="impTable">
-          <thead><tr><th>Action</th><th>Date</th><th>Description</th><th>Note</th><th>Moy. classe</th><th>Montant ($)</th></tr></thead>
+          <thead><tr><th>Action</th><th>Date</th><th>Description</th><th>Note</th><th>Sur</th><th>Moy. classe</th><th>Montant ($)</th></tr></thead>
           <tbody id="impRows"></tbody>
         </table>
         <details id="impSkipped"><summary id="impSkippedTitle"></summary><div id="impSkippedList"></div></details>
@@ -826,6 +874,40 @@
         <button id="impBackBtn" class="secondaryBtn" type="button" hidden>Retour au texte</button>
         <span id="impProgress" class="muted" role="status"></span>
         <button id="impNextBtn" class="primaryBtn" type="button">Analyser</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="reportModal" role="dialog" aria-modal="true" aria-labelledby="repTitle">
+    <div id="reportBox">
+      <div class="sheetHead">
+        <h2 id="repTitle">Envoyer un rapport · Lily-Rose et Victor</h2>
+        <button id="repCloseBtn" class="iconBtn" type="button" aria-label="Fermer">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="repBody">
+        <div class="stack" style="gap:14px;">
+          <div class="btnRow3">
+            <button class="chip" type="button" data-period="day">Aujourd'hui</button>
+            <button class="chip" type="button" data-period="week">7 jours</button>
+            <button class="chip" type="button" data-period="month">Ce mois-ci</button>
+          </div>
+          <div class="fieldRow">
+            <div><label for="repFrom">Du</label><input id="repFrom" type="date" /></div>
+            <div><label for="repTo">Au</label><input id="repTo" type="date" /></div>
+          </div>
+          <div><label for="repBasis">Selon</label><select id="repBasis"><option value="entry">La date de saisie</option><option value="date">La date du travail</option></select></div>
+          <label class="rowBetween" style="margin:0;">Inclure les autres transactions<input id="repOthers" type="checkbox" style="width:22px;height:22px;" /></label>
+          <div><label for="repRecipients">Destinataires</label><textarea id="repRecipients" style="min-height:72px;" spellcheck="false"></textarea></div>
+          <div><label for="repSubject">Objet</label><input id="repSubject" type="text" maxlength="150" /></div>
+          <div id="repSetup" class="card stack"><div>L'envoi n'est pas encore configuré sur cet appareil.</div><button id="repSetupBtn" class="secondaryBtn" type="button">Ouvrir les Réglages</button></div>
+        </div>
+        <div id="repPreview" role="region" aria-label="Aperçu du courriel" tabindex="0"></div>
+      </div>
+      <div class="sheetFoot">
+        <span id="repStatus" class="muted" role="status"></span>
+        <button id="repSendBtn" class="primaryBtn" type="button">Envoyer</button>
       </div>
     </div>
   </div>
@@ -1529,6 +1611,7 @@ function closeRulesModal() { if (isRulesOpen()) history.back(); }
 function handleBackGesture() {
   if (isDupOpen()) hideDuplicate();
   else if (isRulesOpen()) $("rulesModal").classList.remove("open");
+  else if (isReportOpen()) hideReport();
   else if (isImportOpen()) hideImport();
   else if (isSheetOpen()) hideSheet();
   else if (CURRENT_TAB !== "home") {
@@ -2110,7 +2193,7 @@ function parseNotes(text) {
       const key = [w.date, desc, r.score.note, r.score.denominator].join("|");
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push({ date: w.date, desc, comp: r.comp, formatif: w.formatif, note: String(r.score.note), denominator: r.score.denominator, moyenne: "", amount: "", amountTouched: false, action: "add", match: null, level: "new" });
+      rows.push({ date: w.date, desc, comp: r.comp, formatif: w.formatif, note: String(r.score.note), noteTouched: false, pct: r.score.note * 100 / r.score.denominator, den: String(r.score.denominator), denominator: r.score.denominator, moyenne: "", amount: "", amountTouched: false, action: "add", match: null, level: "new" });
     }
   }
   return { rows, skipped };
@@ -2159,6 +2242,20 @@ function matchImportRows(rows, existing, child, matiere) {
 }
 
 /* ---- Calculs et validation ---- */
+/** Résultat du portail ramené sur un autre total : 88 % sur 25 donne 22. Le portail arrondit au
+    dixième de pour cent : on retrouve la note entière ou demie quand elle donne le même pourcentage. */
+function noteOnTotal(pct, denominator) {
+  const exact = pct * denominator / 100;
+  for (const step of [1, 2]) {
+    const n = Math.round(exact * step) / step;
+    if (Math.abs(n * 100 / denominator - pct) <= 0.0501) return String(n);
+  }
+  return String(Math.round(exact * 100) / 100);
+}
+function importPctText(row) {
+  const pct = parseDecimal(row.note) * 100 / row.denominator;
+  return row.denominator !== 100 && Number.isFinite(pct) ? `= ${pct.toLocaleString("fr-CA", { maximumFractionDigits: 1 })} %` : "";
+}
 function importAutoAmount(row) {
   const note = parseDecimal(row.note), moyenne = parseDecimal(row.moyenne);
   // Mise à jour sans changement de note : garder le montant enregistré, il peut inclure un ajout manuel.
@@ -2176,7 +2273,9 @@ function importErrors(row) {
   if (!row.action) bad.push("action");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) bad.push("date");
   if (!row.desc.trim()) bad.push("desc");
-  for (const k of ["note", "moyenne"]) { const v = parseDecimal(row[k]); if (!(v >= 0 && v <= row.denominator)) bad.push(k); }
+  const total = row.denominator > 0 ? row.denominator : Infinity;
+  if (total === Infinity) bad.push("den");
+  for (const k of ["note", "moyenne"]) { const v = parseDecimal(row[k]); if (!(v >= 0 && v <= total)) bad.push(k); }
   if (!/^-?\d+$/.test(String(row.amount).trim())) bad.push("amount");
   return bad;
 }
@@ -2249,8 +2348,9 @@ function renderImportRows() {
       <td>${field("date", "Date", `type="date"`)}</td>
       <td>${field("desc", "Description", `type="text" maxlength="100"`)}
         <div class="impInfo"><span class="impBadge ${row.level}">${IMPORT_LEVELS[row.level]}</span>${row.comp ? `<span>${escapeHtml(row.comp)}</span>` : ""}<span>${escapeHtml(importMatchText(row))}</span></div></td>
-      <td>${field("note", `Note sur ${row.denominator}`, `type="text" inputmode="decimal"`)}${row.denominator !== 100 ? `<div class="hint">sur ${row.denominator}</div>` : ""}</td>
-      <td>${field("moyenne", `Moyenne de la classe sur ${row.denominator}`, `type="text" inputmode="decimal"`)}</td>
+      <td>${field("note", "Note", `type="text" inputmode="decimal"`)}<div class="hint impPct">${importPctText(row)}</div></td>
+      <td>${field("den", "Note sur (total)", `type="text" inputmode="decimal"`)}</td>
+      <td>${field("moyenne", "Moyenne de la classe, sur le même total", `type="text" inputmode="decimal"`)}</td>
       <td>${field("amount", "Montant", `type="text" inputmode="numeric"`)}</td>
     </tr>`;
   }).join("");
@@ -2284,12 +2384,22 @@ function onImportField(e) {
   row[name] = el.value;
   if (name === "amount") row.amountTouched = el.value.trim() !== "";
   if (name === "action") {
-    if (row.action === "update" && !row.moyenne && row.match.moyenne > 0) row.moyenne = String(row.match.moyenne);
+    if (row.action === "update" && !row.moyenne && row.match.moyenne > 0) row.moyenne = noteOnTotal(row.match.moyenne * 100 / (Number(row.match.denominator) || 100), row.denominator || 100);
     refreshImportAmount(row);
     renderImportRows();
     return $("impRows").querySelector(`tr[data-row="${tr.dataset.row}"] [data-field=action]`).focus();
   }
-  if (name === "note" || name === "moyenne") { refreshImportAmount(row); tr.querySelector("[data-field=amount]").value = row.amount; }
+  if (name === "note") row.noteTouched = true;
+  if (name === "den") {
+    row.denominator = parseDecimal(row.den);
+    // Une note tapée à la main reste telle quelle; celle du portail garde son pourcentage.
+    if (!row.noteTouched && row.denominator > 0) { row.note = noteOnTotal(row.pct, row.denominator); tr.querySelector("[data-field=note]").value = row.note; }
+  }
+  if (["note", "den", "moyenne"].includes(name)) {
+    refreshImportAmount(row);
+    tr.querySelector("[data-field=amount]").value = row.amount;
+    tr.querySelector(".impPct").textContent = importPctText(row);
+  }
   updateImportProgress();
 }
 /** Entrée : passe à la moyenne suivante. */
@@ -2372,6 +2482,269 @@ function initImport() {
   $("impRows").addEventListener("input", onImportField);
   $("impRows").addEventListener("change", onImportField);
   $("impRows").addEventListener("keydown", onImportKey);
+}
+
+/* ========================= Rapport par courriel (PC) =========================
+   L'envoi passe par un petit script Google installé dans le compte Gmail de la famille.
+   Les destinataires sont partagés par la synchronisation privée. L'adresse du script et la clé
+   restent dans cet appareil : elles ne sont ni dans les exports, ni dans le fichier partagé. */
+const MAIL_BASE = "https://script.google.com";
+let MAIL = { url: "", key: "" };
+let REPORT_SENDING = false;
+let REPORT_TOUCHED = false;   // objet modifié à la main
+const MAIL_SCRIPT = `// R-compense : envoi des rapports avec ton Gmail.
+const CLE = "__CLE__";
+
+function doPost(e) {
+  let d;
+  try { d = JSON.parse(e.postData.contents); } catch (err) { return reponse({ ok: false, error: "demande" }); }
+  if (!d || d.key !== CLE) return reponse({ ok: false, error: "cle" });
+  try {
+    if (!d.test) {
+      const a = Array.isArray(d.to) ? d.to : [];
+      if (!a.length || a.length > 10) return reponse({ ok: false, error: "destinataires" });
+      MailApp.sendEmail({ to: a.join(","), subject: String(d.subject), body: String(d.text), htmlBody: String(d.html), name: "R-compense" });
+    }
+    return reponse({ ok: true, reste: MailApp.getRemainingDailyQuota() });
+  } catch (err) {
+    return reponse({ ok: false, error: "envoi", detail: String(err && err.message || err) });
+  }
+}
+function doGet() { return reponse({ ok: true, service: "R-compense" }); }
+function reponse(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+`;
+
+/* ---- Réglages ---- */
+function parseEmails(text) {
+  const all = [...new Map(String(text || "").split(/[\s,;]+/).filter(Boolean).map(a => [a.toLowerCase(), a])).values()];
+  const ok = (a) => /^[^\s@<>"(),:;\\]+@[^\s@<>"(),:;\\]+\.[a-z]{2,}$/i.test(a);
+  return { good: all.filter(ok), bad: all.filter(a => !ok(a)) };
+}
+function reportRecipients() { return Array.isArray(CFG.report?.to) ? CFG.report.to.map(String) : []; }
+function isMailUrl(url) { return url.startsWith(`${MAIL_BASE}/`) && /\/macros\/s\/[\w-]+\/exec$/.test(url); }
+function newMailKey() { return [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+function loadMailUI() {
+  $("mailTo").value = reportRecipients().join("\n");
+  $("mailUrl").value = MAIL.url;
+  $("mailKey").value = MAIL.key;
+}
+async function saveMailFromUI() {
+  const { good, bad } = parseEmails($("mailTo").value);
+  if (bad.length) { setStatus(`Adresse invalide : ${bad[0]}`); return false; }
+  if (good.length > 10) { setStatus("Maximum 10 destinataires."); return false; }
+  const url = $("mailUrl").value.trim(), key = $("mailKey").value.trim();
+  if (url && !isMailUrl(url)) { setStatus("L'adresse du script doit commencer par https://script.google.com/ et finir par /exec."); return false; }
+  MAIL = { url, key };
+  await dbPut(STORE_CONFIG, { id: "mail", data: MAIL });
+  CFG.report = { ...(CFG.report || {}), to: good };
+  await saveConfig(CFG);
+  loadSettingsSection("mail");
+  setStatus("Réglages du courriel enregistrés ✅");
+  return true;
+}
+async function copyMailScript() {
+  if (!$("mailKey").value.trim()) $("mailKey").value = newMailKey();
+  const key = $("mailKey").value.trim();
+  if (!/^[\w-]{16,}$/.test(key)) return setStatus("La clé doit avoir au moins 16 lettres ou chiffres. Vide le champ pour en créer une.");
+  if (!await saveMailFromUI()) return;
+  try { await navigator.clipboard.writeText(MAIL_SCRIPT.replace("__CLE__", key)); }
+  catch { return setStatus("Copie refusée par le navigateur. Réessaie."); }
+  setStatus("Script copié, avec ta clé dedans. Colle-le dans Google Apps Script.");
+}
+/** Appelle le script Google. Renvoie null si tout va bien, sinon le message à afficher. */
+async function callMailScript(payload) {
+  let res;
+  try {
+    // Texte simple : Google refuse les demandes qui exigent une vérification préalable du navigateur.
+    res = await fetch(MAIL.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...payload, key: MAIL.key }), signal: AbortSignal.timeout(60000) });
+    res = await res.json();
+  } catch (e) {
+    if (e?.name === "TimeoutError" && !payload.test) return "Google n'a pas répondu à temps. Vérifie tes messages envoyés dans Gmail avant de réessayer.";
+    return "Aucune réponse lisible du script Google. Vérifie ta connexion, l'adresse du script et l'accès « Tout le monde » du déploiement.";
+  }
+  if (res?.ok === true && Number.isFinite(res.reste)) return null;
+  if (res?.error === "cle") return "Clé refusée : celle des Réglages n'est pas celle du script.";
+  if (res?.error === "destinataires") return "Destinataires refusés par le script.";
+  return `Google n'a pas pu envoyer le courriel${res?.detail ? ` : ${res.detail}` : "."}`;
+}
+async function testMail() {
+  if (!await saveMailFromUI()) return;
+  if (!MAIL.url || !MAIL.key) return setStatus("Il manque l'adresse du script ou la clé.");
+  $("mailTestBtn").disabled = true;
+  const error = await callMailScript({ test: true });
+  $("mailTestBtn").disabled = false;
+  setStatus(error || "Connexion réussie ✅ Aucun courriel n'a été envoyé.");
+}
+
+/* ---- Contenu du rapport ---- */
+function isResultCat(cat) { return (cat || "").toLowerCase().trim() === "école" || isBulletinCat(cat) || isRecogCat(cat); }
+function localDay(ts) {
+  const d = new Date(ts), pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+/** basis « entry » : saisi ou modifié dans la période; « date » : date du travail dans la période. */
+function reportRows(child, opt) {
+  const inside = (day) => day >= opt.from && day <= opt.to;
+  return ALL_DATA.filter(r => {
+    if (r.child !== child || (!opt.others && !isResultCat(r.category))) return false;
+    if (opt.basis === "date") return inside(r.date);
+    return [r.createdAt, r.updatedAt].some(v => { const ts = normalizeTimestamp(v, 0); return ts > 0 && inside(localDay(ts)); });
+  }).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id);
+}
+function fmtNum(n) { return n.toLocaleString("fr-CA", { maximumFractionDigits: 1 }); }
+/** Valeur affichée d'une note ou d'une moyenne; une moyenne de 0 veut dire « jamais saisie ». */
+function reportScore(value, den, isAverage) {
+  if (!Number.isFinite(value) || (isAverage && value <= 0)) return null;
+  const pct = value * 100 / den;
+  return { pct, text: den === 100 ? `${fmtNum(pct)} %` : `${value.toLocaleString("fr-CA")}/${den.toLocaleString("fr-CA")} (${fmtNum(pct)} %)` };
+}
+function reportLine(r) {
+  const den = Number(r.denominator) || 100;
+  const graded = !isRecogCat(r.category) && isResultCat(r.category);
+  const note = graded ? reportScore(r.note, den, false) : null, avg = graded ? reportScore(r.moyenne, den, true) : null;
+  const diff = note && avg ? Math.round((note.pct - avg.pct) * 10) / 10 : null;
+  const extra = [r.recogType, isBulletinCat(r.category) && r.nb100 ? `${r.nb100} matière${r.nb100 > 1 ? "s" : ""} à 100 %` : ""].filter(Boolean).join(" · ");
+  return {
+    r, graded, note, avg, diff, extra,
+    subject: r.matiere || r.category,
+    diffText: diff === null ? "" : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${fmtNum(Math.abs(diff))}`
+  };
+}
+function periodText(opt) { return opt.from === opt.to ? `le ${formatDateFr(opt.from)}` : `du ${formatDateFr(opt.from)} au ${formatDateFr(opt.to)}`; }
+function buildReport(opt) {
+  const kids = FIXED_KIDS.map(child => {
+    const all = reportRows(child, opt).map(reportLine);
+    const results = all.filter(l => isResultCat(l.r.category)), others = all.filter(l => !isResultCat(l.r.category));
+    const compared = results.filter(l => l.diff !== null && !isBulletinCat(l.r.category));
+    const mean = (pick) => compared.reduce((s, l) => s + pick(l), 0) / compared.length;
+    return {
+      child, results, others, balance: childBalance(child),
+      total: all.reduce((s, l) => s + l.r.amount, 0),
+      average: compared.length > 1 ? { note: mean(l => l.note.pct), avg: mean(l => l.avg.pct), n: compared.length } : null
+    };
+  });
+  const count = kids.reduce((s, k) => s + k.results.length + k.others.length, 0);
+  const scope = `${opt.basis === "entry" ? "Saisis ou modifiés" : "Travaux datés"} ${periodText(opt)}`;
+  const body = reportHTML(kids, scope);
+  return { kids, count, scope, body, html: `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;background:#ffffff;">${body}</body></html>`, text: reportPlain(kids, scope) };
+}
+function reportHTML(kids, scope) {
+  const e = escapeHtml, cell = "padding:8px 10px;border-bottom:1px solid #e4e1ee;text-align:left;vertical-align:top;";
+  const th = (t, right) => `<th style="${cell}${right ? "text-align:right;" : ""}font-size:12px;color:#5e5678;background:#f6f5fa;">${t}</th>`;
+  const td = (t, style = "") => `<td style="${cell}${style}">${t}</td>`;
+  const money = (n) => `<span style="color:${n < 0 ? "#b42318" : "#0f6b4f"};font-weight:bold;white-space:nowrap;">${formatMoney(n)}</span>`;
+  const table = (head, rows) => `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 14px;"><tr>${head}</tr>${rows}</table>`;
+  const section = (k) => {
+    const color = k.child === "Victor" ? "#1b5aae" : "#a8235f";
+    const results = k.results.length ? table(
+      th("Date") + th("Matière") + th("Travail") + th("Note", 1) + th("Moyenne du groupe", 1) + th("Écart", 1) + th("Montant", 1),
+      k.results.map(l => `<tr>${td(e(formatDateFr(l.r.date)), "white-space:nowrap;")}${td(e(l.subject))}${td(`${e(l.r.desc || l.r.category)}${l.extra ? `<br><span style="font-size:12px;color:#5e5678;">${e(l.extra)}</span>` : ""}`)}${td(l.note ? `<b>${l.note.text}</b>` : "—", "text-align:right;")}${td(l.avg ? l.avg.text : l.graded ? "non saisie" : "—", "text-align:right;")}${td(l.diffText || "—", `text-align:right;color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
+    ) : `<p style="color:#5e5678;">Aucun résultat pour cette période.</p>`;
+    const average = k.average ? `<p style="margin:0 0 8px;">Moyenne des ${k.average.n} travaux : <b>${fmtNum(k.average.note)} %</b>, groupe : <b>${fmtNum(k.average.avg)} %</b></p>` : "";
+    const others = k.others.length ? `<h3 style="font-size:15px;margin:14px 0 0;">Autres transactions</h3>${table(
+      th("Date") + th("Catégorie") + th("Description") + th("Montant", 1),
+      k.others.map(l => `<tr>${td(e(formatDateFr(l.r.date)), "white-space:nowrap;")}${td(e(l.r.category))}${td(e(l.r.desc || ""))}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
+    return `<h2 style="font-size:19px;margin:26px 0 4px;padding-bottom:6px;border-bottom:3px solid ${color};color:${color};">${e(k.child)}</h2>${results}${average}${others}<p style="margin:0;">Total de la période : ${money(k.total)} &nbsp;·&nbsp; Solde actuel : <b>${k.balance} $</b></p>`;
+  };
+  return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}</p>${kids.map(section).join("")}</div>`;
+}
+function reportPlain(kids, scope) {
+  const line = (l) => `- ${formatDateFr(l.r.date)} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${formatMoney(l.r.amount)}`;
+  return `Rapport R-compense\n${scope}\n\n${kids.map(k => [
+    k.child.toUpperCase(),
+    ...(k.results.length ? k.results.map(line) : ["Aucun résultat pour cette période."]),
+    ...(k.average ? [`Moyenne des ${k.average.n} travaux : ${fmtNum(k.average.note)} %, groupe : ${fmtNum(k.average.avg)} %`] : []),
+    ...(k.others.length ? ["Autres transactions", ...k.others.map(line)] : []),
+    `Total de la période : ${formatMoney(k.total)} | Solde actuel : ${k.balance} $`
+  ].join("\n")).join("\n\n")}\n`;
+}
+
+/* ---- Fenêtre ---- */
+function isReportOpen() { return $("reportModal").classList.contains("open"); }
+function openReport() {
+  if (isReportOpen() || isImportOpen() || isSheetOpen() || !confirmLeaveSettings()) return;
+  $("repFrom").value = $("repTo").value = todayISO();
+  $("repBasis").value = "entry";
+  $("repOthers").checked = false;
+  $("repRecipients").value = reportRecipients().join(", ");
+  REPORT_TOUCHED = false;
+  $("reportModal").classList.add("open");
+  history.pushState({ rc: "report" }, "");
+  renderReport();
+  $("repFrom").focus();
+}
+function closeReport() { if (isReportOpen()) history.back(); }
+function hideReport() { $("reportModal").classList.remove("open"); showReportPreview(null); }
+/** Aperçu isolé des styles de l'application (un iframe ajouterait des entrées au retour arrière). */
+function showReportPreview(report) {
+  const box = $("repPreview"), root = box.shadowRoot || box.attachShadow({ mode: "open" });
+  root.innerHTML = report ? report.body : "";
+  box.scrollTop = 0;
+}
+function readReportOptions() {
+  const opt = { from: $("repFrom").value, to: $("repTo").value, basis: $("repBasis").value, others: $("repOthers").checked };
+  return opt.from && opt.to && opt.from <= opt.to ? opt : null;
+}
+function renderReport() {
+  const opt = readReportOptions(), ready = !!(MAIL.url && MAIL.key);
+  $("repSetup").hidden = ready;
+  const report = opt ? buildReport(opt) : null;
+  showReportPreview(report);
+  if (opt && !REPORT_TOUCHED) $("repSubject").value = `R-compense : résultats ${periodText(opt)}`;
+  const { good, bad } = parseEmails($("repRecipients").value);
+  const problem = !opt ? "Vérifie les dates." : !report.count ? "Rien à envoyer pour cette période." : bad.length ? `Adresse invalide : ${bad[0]}` : !good.length ? "Ajoute un destinataire." : good.length > 10 ? "Maximum 10 destinataires." : "";
+  $("repStatus").textContent = REPORT_SENDING ? "Envoi en cours…" : problem || `${report.count} élément${report.count > 1 ? "s" : ""} · ${good.length} destinataire${good.length > 1 ? "s" : ""}`;
+  $("repSendBtn").disabled = !!problem || !ready || REPORT_SENDING;
+  return problem ? null : { report, to: good };
+}
+function setReportPeriod(kind) {
+  const d = new Date();
+  $("repTo").value = todayISO();
+  if (kind === "week") d.setDate(d.getDate() - 6);
+  if (kind === "month") d.setDate(1);
+  $("repFrom").value = localDay(d.getTime());
+  renderReport();
+}
+async function sendReport() {
+  const ready = renderReport();
+  if (!ready || REPORT_SENDING || !MAIL.url || !MAIL.key) return;
+  const subject = $("repSubject").value.trim() || "Rapport R-compense";
+  REPORT_SENDING = true;
+  renderReport();
+  let error;
+  try { error = await callMailScript({ to: ready.to, subject, html: ready.report.html, text: ready.report.text }); }
+  finally { REPORT_SENDING = false; }
+  if (isReportOpen()) renderReport();
+  if (error) {
+    if (isReportOpen()) $("repStatus").textContent = error; else setStatus(error);
+    return;
+  }
+  closeReport();
+  setStatus(`Rapport envoyé à ${ready.to.join(", ")} ✅`);
+  await logAction("RAPPORT", 0, `Rapport envoyé par courriel : ${ready.report.scope} | ${ready.report.count} élément(s)`);
+}
+async function initReport() {
+  const saved = (await dbGet(STORE_CONFIG, "mail"))?.data;
+  if (saved) MAIL = { url: String(saved.url || ""), key: String(saved.key || "") };
+  loadSettingsSection("mail");
+  $("saveMailBtn").addEventListener("click", saveMailFromUI);
+  $("mailCopyBtn").addEventListener("click", copyMailScript);
+  $("mailTestBtn").addEventListener("click", testMail);
+  $("reportBtn").addEventListener("click", openReport);
+  $("repCloseBtn").addEventListener("click", closeReport);
+  $("repSendBtn").addEventListener("click", sendReport);
+  $("repSubject").addEventListener("input", () => { REPORT_TOUCHED = true; });
+  for (const id of ["repFrom", "repTo", "repBasis", "repOthers"]) $(id).addEventListener("change", renderReport);
+  $("repRecipients").addEventListener("input", renderReport);
+  $("reportModal").querySelectorAll("[data-period]").forEach(b => b.addEventListener("click", () => setReportPeriod(b.dataset.period)));
+  $("repSetupBtn").addEventListener("click", () => {
+    window.addEventListener("popstate", () => setTimeout(() => {
+      goTab("settings");
+      $("mailDetails").open = true;
+      $("mailCard").scrollIntoView({ block: "center" });
+    }), { once: true });
+    closeReport();
+  });
 }
 
 /* ========================= Load / Delete / Edit ========================= */
@@ -2510,11 +2883,11 @@ function renderHomeTiles() {
   const month = mine.filter(r => String(r.date || "").startsWith(todayISO().slice(0, 7)));
   const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
   $("homeTiles").innerHTML = [
-    ["Solde", `${childBalance(ACTIVE_CHILD)} $`],
+    [`Solde de ${ACTIVE_CHILD}`, `${childBalance(ACTIVE_CHILD)} $`],
     ["Gains ce mois-ci", `${sum(month.filter(r => r.amount >= 0))} $`],
     ["Dépenses ce mois-ci", `${Math.abs(sum(month.filter(r => r.amount < 0)))} $`],
     ["Transactions du mois", String(month.length)]
-  ].map(([lbl, val]) => `<div class="statTile"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`).join("");
+  ].map(([lbl, val], i) => `<div class="statTile${i ? "" : " balance"}"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`).join("");
 }
 function applyFilters(data) {
   let arr = data.filter(r => r.child === ACTIVE_CHILD);
@@ -3303,6 +3676,8 @@ const SETTINGS_SECTIONS = [
     load: loadRulesUI },
   { key: "recog", label: "Suivis et certificats", save: "saveRecogBtn", fields: ["recogSuiviTypes", "recogSuiviAmount", "recogCertTypes"],
     load: loadRecogUI },
+  { key: "mail", label: "Rapport par courriel", save: "saveMailBtn", fields: ["mailTo", "mailUrl", "mailKey"],
+    load: loadMailUI },
 ];
 const SAVED_SETTINGS = {}; // id du champ -> valeur enregistrée
 function settingsSection(key) { return SETTINGS_SECTIONS.find(s => s.key === key); }
@@ -3858,8 +4233,8 @@ async function init() {
   // PC : raccourcis clavier et passage du tableau aux cartes selon la largeur
   WIDE.addEventListener("change", renderTable);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || isSheetOpen() || isRulesOpen() || isImportOpen() || e.target.closest("input,select,textarea")) return;
+    if (e.key === "Escape") { if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isReportOpen()) closeReport(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || isSheetOpen() || isRulesOpen() || isImportOpen() || isReportOpen() || e.target.closest("input,select,textarea")) return;
     if (e.key.toLowerCase() === "n") { e.preventDefault(); openEntry(); }
   });
 
@@ -3937,6 +4312,7 @@ async function init() {
     if (dirtySettingsSections().length) { e.preventDefault(); e.returnValue = ""; }
   });
   initImport();
+  await initReport();
   await initSync();
 }
 
