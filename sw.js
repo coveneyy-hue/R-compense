@@ -1,11 +1,11 @@
 /* =========================================================
-   R-compense — Service Worker v14
+   R-compense — Service Worker v15
    Stratégie :
    - Network-First pour la navigation HTML
    - Cache-First pour les assets statiques
    ========================================================= */
 
-const CACHE_NAME = "rcompense-v14";
+const CACHE_NAME = "rcompense-v15";
 
 const ASSETS = [
   "./",

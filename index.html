@@ -274,6 +274,11 @@
     .impTable tr.skip td:not(:first-child) > input { opacity:.5; }
     .impInfo { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:6px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
     .impBadge { padding:1px 8px; border-radius:10px; font-size:12px; font-weight:700; border:1px solid currentColor; color:var(--gain); }
+    .impTable .impGroup th { position:static; padding:14px 10px 10px; border-top:1px solid var(--line); background:var(--field); color:var(--ink); }
+    .impGroup div { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+    .impGroup select { width:220px; font-weight:700; }
+    .impGroup span { font-weight:400; color:var(--muted); }
+    .impGroup span.impAsk { color:var(--warn); }
     .impBadge.same { color:var(--muted); }
     .impBadge.differs, .impBadge.maybe { color:var(--warn); }
     #impProgress { flex:1; align-self:center; text-align:right; }
@@ -884,14 +889,13 @@
       <div id="impStep1" class="impBody">
         <div class="fieldRow">
           <div><label for="impChild">Enfant</label><select id="impChild"></select></div>
-          <div><label for="impMatiere">Matière de ces notes</label><select id="impMatiere"></select><div id="impMatiereErr" class="field-error">Choisis la matière.</div></div>
         </div>
         <div>
-          <label for="impText">Tableau copié du portail de l'école (une matière à la fois)</label>
+          <label for="impText">Tableau copié du portail de l'école (une ou plusieurs matières)</label>
           <textarea id="impText" spellcheck="false"></textarea>
           <div id="impTextErr" class="field-error"></div>
         </div>
-        <div class="hint">Rien n'est enregistré à cette étape. Les travaux sans note et les formatifs N-A sont laissés de côté.</div>
+        <div class="hint">Rien n'est enregistré à cette étape. La matière est déduite du titre copié avec le tableau, par exemple « Espagnol [ESP100-06] ». Les travaux sans note et les formatifs N-A sont laissés de côté.</div>
       </div>
       <div id="impStep2" class="impBody" hidden>
         <table class="impTable">
@@ -2125,7 +2129,7 @@ function isDupOpen() { return $("dupModal").classList.contains("open"); }
 /** Note École déjà présente : titre semblable et même note, ou mêmes note et moyenne, à 31 jours ou moins. */
 function findDuplicateNote(entry, records) {
   const others = records.filter(r => r && r.id !== entry.id && r.child === entry.child && (r.category || "").toLowerCase().trim() === "école");
-  const found = matchImportRows([{ date: entry.date, desc: entry.desc, note: String(entry.note), denominator: entry.denominator }], others, entry.child, entry.matiere)[0];
+  const found = matchImportRows([{ group: 0, date: entry.date, desc: entry.desc, note: String(entry.note), denominator: entry.denominator }], others, entry.child, [{ matiere: entry.matiere || "?" }])[0];
   if (found.level === "same") return { rec: found.match, sameTitle: true };
   const days = (r) => Math.abs(new Date(`${r.date}T12:00:00`) - new Date(`${entry.date}T12:00:00`)) / 86400000;
   const rec = others.find(r =>
@@ -2178,7 +2182,7 @@ function trapDupFocus(e) {
 /* ========================= Import de plusieurs notes (PC) =========================
    1. Coller le tableau du portail de l'école.  2. Compléter et apparier.  3. Transférer.
    Rien n'est écrit dans la base avant l'étape 3, et tout y est écrit d'un seul coup. */
-let IMPORT = null; // { child, matiere, rows, skipped }
+let IMPORT = null; // { child, groups: [{ label, matiere, guessed }], rows, skipped }; row.group = position dans groups
 const IMPORT_MONTHS = { jan: 1, fev: 2, mar: 3, avr: 4, mai: 5, juin: 6, juil: 7, aou: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const IMPORT_STOP = new Set(["les", "des", "une", "sur", "aux", "pour", "avec", "dans", "the", "and", "par"]);
 function plainText(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
@@ -2192,8 +2196,27 @@ function importDate(line) {
   const key = Object.keys(IMPORT_MONTHS).find(k => m[2].startsWith(k));
   return key ? `${m[3]}-${String(IMPORT_MONTHS[key]).padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
 }
-/** Note trouvée dans un résultat : « (85.0%) » ou « 17/20 ». */
+/** Titre de matière du portail : « Espagnol [ESP100-06] ». */
+function importSubject(line) {
+  const m = /^([^|\t]+?)\s*\[([A-Za-z]+)\d*[A-Za-z]*-\d+\]$/.exec(line);
+  return m ? { label: m[1], code: m[2] } : null;
+}
+/** Matière de l'application qui correspond au titre du portail : même début de nom, ou sigle du cours (CCQ). */
+function matchSubject(subject) {
+  const words = (s) => plainText(s).split(/[^a-z0-9]+/).filter(Boolean).map(w => w.replace(/s$/, ""));
+  const label = words(subject.label), code = plainText(subject.code);
+  return sortedMatieres()
+    .filter(m => { const w = words(m); return w.length && (w.every((x, i) => x === label[i]) || plainText(m).trim() === code); })
+    .sort((a, b) => b.length - a.length)[0] || "";
+}
+/** Note trouvée dans un résultat : « 21 … 19.0 (90.4%) » (colonne Max.), « (85.0%) » ou « 17/20 ». */
 function importScore(text) {
+  const max = /(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*%/.exec(text);
+  if (max) {
+    const [total, note, shown] = max.slice(1).map(parseDecimal);
+    // Le pourcentage affiché confirme qu'il s'agit bien du maximum et de la note.
+    if (total > 0 && Math.abs(note * 100 / total - shown) <= 0.101) return { note, denominator: total };
+  }
   const pct = /(\d+(?:[.,]\d+)?)\s*%/.exec(text);
   if (pct) return { note: parseDecimal(pct[1]), denominator: 100 };
   const frac = /(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/.exec(text);
@@ -2201,36 +2224,42 @@ function importScore(text) {
   return null;
 }
 function parseNotes(text) {
-  const works = [];
-  let date = null, formatif = false, work = null;
+  const works = [], groups = [];
+  let date = null, formatif = false, work = null, subject = null;
   for (const raw of String(text).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
+    const s = importSubject(line);
+    if (s) { subject = s; date = null; formatif = false; work = null; continue; }
     const d = importDate(line);
     if (d) { date = d; work = null; continue; }
-    if (/^(formatif|sommatif)s?$/.test(plainText(line))) { formatif = plainText(line).startsWith("formatif"); work = null; continue; }
+    if (/^(formatif|sommatif|evalue)s?$/.test(plainText(line))) { formatif = plainText(line).startsWith("formatif"); work = null; continue; }
     const title = /^([^|\t]{2,40}?)\s*\|\s*(.+)$/.exec(line);
-    if (title && date) { work = { date, formatif, title: title[2].trim(), body: "" }; works.push(work); continue; }
+    if (title && date) { work = { date, formatif, subject, title: title[2].trim(), body: "" }; works.push(work); continue; }
     if (work) work.body += `\n${line}`;
   }
   const rows = [], skipped = [], seen = new Set();
   for (const w of works) {
     const parts = [...w.body.matchAll(/(?:^|\s)(C\d)(?=\s)([\s\S]*?)(?=\sC\d\s|$)/g)].map(m => ({ comp: m[1], text: m[2] }));
     const results = (parts.length ? parts : [{ comp: "", text: w.body }]).map(p => ({ comp: p.comp, score: importScore(p.text) })).filter(p => p.score);
-    if (!results.length) { skipped.push({ title: w.title, date: w.date, why: w.formatif ? "formatif" : "sans note" }); continue; }
+    if (!results.length) { skipped.push({ title: w.title, date: w.date, why: w.formatif ? "formatif" : /(^|\s)NP(\s|$)/.test(w.body) ? "NP, sans note" : "sans note" }); continue; }
+    const label = w.subject ? w.subject.label : "";
+    let group = groups.findIndex(g => g.label === label);
+    if (group < 0) group = groups.push({ label, matiere: w.subject ? matchSubject(w.subject) : "", guessed: false }) - 1;
     for (const r of results) {
       const desc = `${w.title}${results.length > 1 && r.comp ? ` (${r.comp})` : ""}`.slice(0, 100);
-      const key = [w.date, desc, r.score.note, r.score.denominator].join("|");
+      const key = [group, w.date, desc, r.score.note, r.score.denominator].join("|");
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push({ date: w.date, desc, comp: r.comp, formatif: w.formatif, note: String(r.score.note), noteTouched: false, pct: r.score.note * 100 / r.score.denominator, den: String(r.score.denominator), denominator: r.score.denominator, moyenne: "", amount: "", amountTouched: false, action: "add", match: null, level: "new" });
+      rows.push({ group, date: w.date, desc, comp: r.comp, formatif: w.formatif, note: String(r.score.note), noteTouched: false, pct: r.score.note * 100 / r.score.denominator, den: String(r.score.denominator), denominator: r.score.denominator, moyenne: "", amount: "", amountTouched: false, action: "add", match: null, level: "new" });
     }
   }
-  return { rows, skipped };
+  rows.sort((a, b) => a.group - b.group);
+  return { rows, groups, skipped };
 }
 
 /* ---- Doublons ---- */
-function descTokens(s) { return new Set(plainText(s).split(/[^a-z0-9]+/).filter(w => /\d/.test(w) || (w.length > 2 && !IMPORT_STOP.has(w)))); }
+function descTokens(s) { return new Set(plainText(s).split(/[^a-z0-9]+/).filter(w => /\d/.test(w) || (w.length > 2 && !IMPORT_STOP.has(w))).map(w => w.length > 4 ? w.replace(/s$/, "") : w)); }
 function descSimilarity(a, b) {
   const A = descTokens(a), B = descTokens(b);
   if (!A.size || !B.size) return 0;
@@ -2242,17 +2271,17 @@ function descSimilarity(a, b) {
   return nums(A) && nums(B) && nums(A) !== nums(B) ? Math.min(sim, 0.5) : sim;
 }
 /** Associe chaque ligne à la transaction existante la plus proche; une transaction ne sert qu'à une ligne. */
-function matchImportRows(rows, existing, child, matiere) {
+function matchImportRows(rows, existing, child, groups) {
   const records = existing.filter(r => r.child === child && (r.category || "").toLowerCase().trim() === "école");
   const pairs = [];
   rows.forEach((row, i) => {
-    const pct = parseDecimal(row.note) * 100 / row.denominator;
+    const pct = parseDecimal(row.note) * 100 / row.denominator, matiere = groups[row.group].matiere;
     for (const rec of records) {
       const days = Math.abs(new Date(`${rec.date}T12:00:00`) - new Date(`${row.date}T12:00:00`)) / 86400000;
       if (!(days <= 31)) continue;
       const sim = descSimilarity(row.desc, rec.desc);
       const samePct = Number.isFinite(rec.note) && Math.abs(rec.note * 100 / (Number(rec.denominator) || 100) - pct) < 0.05;
-      const sameSubject = !rec.matiere || rec.matiere === matiere;
+      const sameSubject = !matiere || !rec.matiere || rec.matiere === matiere;
       let level = null;
       if (sameSubject && sim >= 0.6) level = samePct ? "same" : "differs";
       else if (samePct && days <= 3 && (sameSubject || sim >= 0.6)) level = "maybe";
@@ -2270,15 +2299,27 @@ function matchImportRows(rows, existing, child, matiere) {
   }
   return found;
 }
+/** Collage sans titre de matière : on la déduit des notes déjà saisies qui ressemblent à celles du tableau. */
+function guessSubjects(rows, existing, child, groups) {
+  const found = matchImportRows(rows, existing, child, groups);
+  groups.forEach((g, i) => {
+    if (g.label || g.matiere) return;
+    const votes = {};
+    rows.forEach((row, k) => { const m = row.group === i && ["same", "differs"].includes(found[k].level) && found[k].match.matiere; if (m) votes[m] = (votes[m] || 0) + 1; });
+    const ranked = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+    if (ranked.length && ranked[0][1] > (ranked[1]?.[1] || 0)) Object.assign(g, { matiere: ranked[0][0], guessed: true });
+  });
+}
 
 /* ---- Calculs et validation ---- */
-/** Résultat du portail ramené sur un autre total : 88 % sur 25 donne 22. Le portail arrondit au
+/** Résultat du portail ramené sur un autre total : 88 % sur 25 donne 22. Le portail arrondit ou coupe au
     dixième de pour cent : on retrouve la note entière ou demie quand elle donne le même pourcentage. */
 function noteOnTotal(pct, denominator) {
   const exact = pct * denominator / 100;
   for (const step of [1, 2]) {
     const n = Math.round(exact * step) / step;
-    if (Math.abs(n * 100 / denominator - pct) <= 0.0501) return String(n);
+    const gap = n * 100 / denominator - pct;
+    if (gap >= -0.0501 && gap < 0.1) return String(n);
   }
   return String(Math.round(exact * 100) / 100);
 }
@@ -2301,6 +2342,7 @@ function importErrors(row) {
   if (row.action === "skip") return [];
   const bad = [];
   if (!row.action) bad.push("action");
+  if (!IMPORT.groups[row.group].matiere) bad.push("matiere");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) bad.push("date");
   if (!row.desc.trim()) bad.push("desc");
   const total = row.denominator > 0 ? row.denominator : Infinity;
@@ -2315,7 +2357,6 @@ function isImportOpen() { return $("importModal").classList.contains("open"); }
 function openImport() {
   if (isImportOpen() || isSheetOpen()) return;
   renderSelectOptions($("impChild"), FIXED_KIDS, ACTIVE_CHILD);
-  renderMatiereSelect("", $("impMatiere"));
   showImportStep();
   $("importModal").classList.add("open");
   history.pushState({ rc: "import" }, "");
@@ -2331,49 +2372,70 @@ function hideImport() {
   $("impSkippedList").innerHTML = "";
   $("impSkipped").open = false;
   $("impNextBtn").disabled = false;
-  for (const id of ["impTextErr", "impMatiereErr"]) $(id).classList.remove("show");
+  $("impTextErr").classList.remove("show");
 }
 function showImportStep() {
   const review = !!IMPORT;
   $("impStep1").hidden = review;
   $("impStep2").hidden = !review;
   $("impBackBtn").hidden = !review;
-  $("impTitle").textContent = review ? `Vérifier les notes · ${IMPORT.child} · ${IMPORT.matiere}` : "Importer des notes";
+  $("impTitle").textContent = review ? `Vérifier les notes · ${IMPORT.child}` : "Importer des notes";
   if (review) renderImportRows(); else { $("impNextBtn").textContent = "Analyser"; $("impProgress").textContent = ""; }
 }
 async function analyseImport() {
-  const child = $("impChild").value, matiere = $("impMatiere").value;
-  $("impMatiereErr").classList.toggle("show", !matiere);
-  if (!matiere) return $("impMatiere").focus();
-  const { rows, skipped } = parseNotes($("impText").value);
+  const child = $("impChild").value;
+  const { rows, groups, skipped } = parseNotes($("impText").value);
   const empty = !rows.length;
   $("impTextErr").textContent = empty ? (skipped.length ? "Aucun travail noté dans ce texte." : "Aucun travail reconnu. Copie le tableau complet, avec les dates et les titres.") : "";
   $("impTextErr").classList.toggle("show", empty);
   if (empty) return;
-  const found = matchImportRows(rows, await dbGetAll(STORE_TX), child, matiere);
+  const existing = await dbGetAll(STORE_TX);
   if (!isImportOpen()) return;
-  IMPORT = { child, matiere, rows, skipped };
-  rows.forEach((row, i) => {
+  guessSubjects(rows, existing, child, groups);
+  IMPORT = { child, groups, rows, skipped };
+  applyImportMatches(matchImportRows(rows, existing, child, groups), () => true);
+  showImportStep();
+  const first = $("impRows").querySelector("tr:not(.skip) [data-field=moyenne]");
+  if (first) first.focus();
+}
+function applyImportMatches(found, concerned) {
+  IMPORT.rows.forEach((row, i) => {
+    if (!concerned(row)) return;
     Object.assign(row, found[i]);
     row.action = row.formatif || row.level === "same" ? "skip" : row.level === "new" ? "add" : "";
     refreshImportAmount(row);
   });
-  showImportStep();
-  const first = $("impRows").querySelector("tr:not(.skip) [data-field=moyenne]");
-  if (first) first.focus();
+}
+/** Matière changée dans un bandeau : elle vaut pour tout le groupe, dont les doublons sont recherchés à nouveau. */
+async function changeImportSubject(el) {
+  const g = Number(el.dataset.group), state = IMPORT;
+  Object.assign(state.groups[g], { matiere: el.value, guessed: false });
+  const existing = await dbGetAll(STORE_TX);
+  if (IMPORT !== state) return;
+  applyImportMatches(matchImportRows(state.rows, existing, state.child, state.groups), row => row.group === g);
+  renderImportRows();
+  $("impRows").querySelector(`[data-group="${g}"]`).focus();
+}
+function importGroupHTML(g, i) {
+  const info = g.guessed ? "Déduite des notes déjà saisies : à vérifier" : g.matiere ? "" : g.label ? "Cette matière n'est pas dans ta liste : choisis-en une, ou ajoute-la dans Réglages" : "Le titre de la matière n'a pas été copié : choisis-la";
+  const options = [["", "Choisir une matière"], ...[...new Set([...sortedMatieres(), g.matiere])].filter(Boolean).map(m => [m, m])];
+  return `<tr class="impGroup"><th colspan="7" scope="rowgroup"><div>
+    <select data-group="${i}" aria-label="Matière${g.label ? ` pour ${escapeHtml(g.label)}` : ""}">${options.map(([v, t]) => `<option value="${escapeHtml(v)}"${v === g.matiere ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select>
+    ${g.label && g.label !== g.matiere ? `<span>${escapeHtml(g.label)}</span>` : ""}${info ? `<span class="impAsk">${info}</span>` : ""}</div></th></tr>`;
 }
 const IMPORT_LEVELS = { new: "Nouvelle", same: "Déjà saisie", differs: "Note différente", maybe: "Doublon possible" };
 function importMatchText(row) {
   if (!row.match) return row.formatif ? "Travail formatif" : "";
   const r = row.match, den = Number(r.denominator) || 100;
   const of = (v) => Number.isFinite(v) ? `${v.toLocaleString("fr-CA")}${den === 100 ? " %" : `/${den}`}` : "aucune";
-  return `Dans l'application : ${r.desc} · ${formatDateFr(r.date)}${r.matiere && r.matiere !== IMPORT.matiere ? ` · ${r.matiere}` : ""} · note ${of(r.note)} · classe ${of(r.moyenne)} · ${formatMoney(r.amount)}${row.copies > 1 ? ` · présente ${row.copies} fois` : ""}`;
+  return `Dans l'application : ${r.desc} · ${formatDateFr(r.date)}${r.matiere && r.matiere !== IMPORT.groups[row.group].matiere ? ` · ${r.matiere}` : ""} · note ${of(r.note)} · classe ${of(r.moyenne)} · ${formatMoney(r.amount)}${row.copies > 1 ? ` · présente ${row.copies} fois` : ""}`;
 }
 function renderImportRows() {
   $("impRows").innerHTML = IMPORT.rows.map((row, i) => {
     const options = [["add", "Ajouter"], ["skip", "Ignorer"], ...(row.match ? [["update", "Mettre à jour"]] : [])];
     const field = (name, label, attrs = "") => `<input data-field="${name}" aria-label="${label}" value="${escapeHtml(row[name])}" ${attrs}/>`;
-    return `<tr data-row="${i}" class="${row.action === "skip" ? "skip" : ""}">
+    const head = i && IMPORT.rows[i - 1].group === row.group ? "" : importGroupHTML(IMPORT.groups[row.group], row.group);
+    return `${head}<tr data-row="${i}" class="${row.action === "skip" ? "skip" : ""}">
       <td><select data-field="action" aria-label="Action">${row.action ? "" : `<option value="">À choisir…</option>`}${options.map(([v, t]) => `<option value="${v}"${v === row.action ? " selected" : ""}>${t}</option>`).join("")}</select></td>
       <td>${field("date", "Date", `type="date"`)}</td>
       <td>${field("desc", "Description", `type="text" maxlength="100"`)}
@@ -2396,7 +2458,12 @@ function updateImportProgress(showErrors) {
   $("impProgress").textContent = `${active.length - todo} prête${active.length - todo > 1 ? "s" : ""}${todo ? ` · ${todo} à compléter` : ""} · ${IMPORT.rows.length - active.length} ignorée${IMPORT.rows.length - active.length > 1 ? "s" : ""}`;
   $("impNextBtn").textContent = active.length ? `Transférer ${active.length} note${active.length > 1 ? "s" : ""}` : "Rien à transférer";
   $("impNextBtn").disabled = !active.length;
-  $("impRows").querySelectorAll("tr").forEach(tr => {
+  $("impRows").querySelectorAll("[data-group]").forEach(el => {
+    const g = Number(el.dataset.group), isBad = !IMPORT.groups[g].matiere && active.some(r => r.group === g);
+    if (!isBad || showErrors) el.classList.toggle("input-error", isBad);
+    el.setAttribute("aria-invalid", String(isBad && el.classList.contains("input-error")));
+  });
+  $("impRows").querySelectorAll("tr[data-row]").forEach(tr => {
     const bad = importErrors(IMPORT.rows[tr.dataset.row]);
     tr.querySelectorAll("[data-field]").forEach(el => {
       const isBad = bad.includes(el.dataset.field);
@@ -2407,6 +2474,7 @@ function updateImportProgress(showErrors) {
   return todo;
 }
 function onImportField(e) {
+  if (e.target.matches("[data-group]")) { if (e.type === "change") changeImportSubject(e.target); return; }
   const el = e.target.closest("[data-field]");
   if (!el) return;
   const tr = el.closest("tr"), row = IMPORT.rows[tr.dataset.row], name = el.dataset.field;
@@ -2460,7 +2528,7 @@ async function transferImport() {
   const existing = await dbGetAll(STORE_TX);
   if (!IMPORT) return; // fenêtre fermée entre-temps
   const byId = new Map(existing.map(r => [r.id, r]));
-  const found = matchImportRows(IMPORT.rows, existing, IMPORT.child, IMPORT.matiere);
+  const found = matchImportRows(IMPORT.rows, existing, IMPORT.child, IMPORT.groups);
   let changed = 0;
   IMPORT.rows.forEach((row, i) => {
     const gone = row.action === "update" && !byId.has(row.match.id);
@@ -2469,10 +2537,11 @@ async function transferImport() {
   });
   if (changed) { renderImportRows(); updateImportProgress(true); return setStatus("Les données ont changé : vérifie les lignes marquées « À choisir »."); }
 
-  const { child, matiere } = IMPORT;
+  const { child, groups } = IMPORT;
   const puts = [], before = [], added = [], logs = [];
   for (const row of IMPORT.rows) {
     if (row.action === "skip") continue;
+    const matiere = groups[row.group].matiere;
     const values = { child, date: row.date, category: "École", amount: Number(row.amount), desc: row.desc.trim().slice(0, 100), note: parseDecimal(row.note), moyenne: parseDecimal(row.moyenne), denominator: row.denominator, matiere };
     const details = `${child} | École | ${matiere} | ${values.desc}`;
     if (row.action === "update") {
@@ -2495,7 +2564,7 @@ async function transferImport() {
   await refreshData();
   const total = puts.reduce((s, r) => s + r.amount, 0) - before.reduce((s, r) => s + r.amount, 0);
   toast(`${puts.length} note${puts.length > 1 ? "s" : ""} transférée${puts.length > 1 ? "s" : ""} pour ${child} : ${formatMoney(total)}`, async () => {
-    await writeImport(before.map(r => ({ ...r, updatedAt: Date.now() })), added, [{ action: "DELETE", amount: -total, details: `Annulation de l'import: ${child} | ${matiere} | ${puts.length} note(s)` }]);
+    await writeImport(before.map(r => ({ ...r, updatedAt: Date.now() })), added, [{ action: "DELETE", amount: -total, details: `Annulation de l'import: ${child} | ${[...new Set(puts.map(r => r.matiere))].join(", ")} | ${puts.length} note(s)` }]);
     await refreshData();
     setStatus("Import annulé");
   });
