@@ -275,6 +275,8 @@
     .impInfo { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:6px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
     .impBadge { padding:1px 8px; border-radius:10px; font-size:12px; font-weight:700; border:1px solid currentColor; color:var(--gain); }
     .impTable .impGroup th { position:static; padding:14px 10px 10px; border-top:1px solid var(--line); background:var(--field); color:var(--ink); }
+    .impTable .impSection th { position:static; padding:22px 4px 10px; font-size:16px; font-weight:700; color:var(--ink); }
+    .impTable .impSection:first-child th { padding-top:8px; }
     .impGroup div { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
     .impGroup select { width:220px; font-weight:700; }
     .impGroup span { font-weight:400; color:var(--muted); }
@@ -2403,9 +2405,13 @@ function applyImportMatches(found, concerned) {
     if (!concerned(row)) return;
     Object.assign(row, found[i]);
     row.action = row.formatif || row.level === "same" ? "skip" : row.level === "new" ? "add" : "";
+    row.section = row.action === "add" ? 0 : row.action ? 2 : 1;
     refreshImportAmount(row);
   });
+  // L'ordre est fixé ici : une ligne ne saute pas ailleurs quand on change son action.
+  IMPORT.rows.sort((a, b) => a.section - b.section || a.group - b.group);
 }
+const IMPORT_SECTIONS = ["Notes à ajouter", "À vérifier : une note semblable existe déjà", "Ignorées : déjà saisies ou formatives"];
 /** Matière changée dans un bandeau : elle vaut pour tout le groupe, dont les doublons sont recherchés à nouveau. */
 async function changeImportSubject(el) {
   const g = Number(el.dataset.group), state = IMPORT;
@@ -2434,7 +2440,9 @@ function renderImportRows() {
   $("impRows").innerHTML = IMPORT.rows.map((row, i) => {
     const options = [["add", "Ajouter"], ["skip", "Ignorer"], ...(row.match ? [["update", "Mettre à jour"]] : [])];
     const field = (name, label, attrs = "") => `<input data-field="${name}" aria-label="${label}" value="${escapeHtml(row[name])}" ${attrs}/>`;
-    const head = i && IMPORT.rows[i - 1].group === row.group ? "" : importGroupHTML(IMPORT.groups[row.group], row.group);
+    const prev = IMPORT.rows[i - 1], newSection = !prev || prev.section !== row.section;
+    const head = (newSection ? `<tr class="impSection"><th colspan="7" scope="rowgroup">${IMPORT_SECTIONS[row.section]} (${IMPORT.rows.filter(r => r.section === row.section).length})</th></tr>` : "")
+      + (newSection || prev.group !== row.group ? importGroupHTML(IMPORT.groups[row.group], row.group) : "");
     return `${head}<tr data-row="${i}" class="${row.action === "skip" ? "skip" : ""}">
       <td><select data-field="action" aria-label="Action">${row.action ? "" : `<option value="">À choisir…</option>`}${options.map(([v, t]) => `<option value="${v}"${v === row.action ? " selected" : ""}>${t}</option>`).join("")}</select></td>
       <td>${field("date", "Date", `type="date"`)}</td>
