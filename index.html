@@ -2629,24 +2629,27 @@ function buildReport(opt) {
   return { kids, count, scope, body, html: `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;background:#ffffff;">${body}</body></html>`, text: reportPlain(kids, scope) };
 }
 function reportHTML(kids, scope) {
-  const e = escapeHtml, cell = "padding:8px 10px;border-bottom:1px solid #e4e1ee;text-align:left;vertical-align:top;";
+  const e = escapeHtml, cell = "padding:8px 5px;border-bottom:1px solid #e4e1ee;text-align:left;vertical-align:top;";
   const th = (t, right) => `<th style="${cell}${right ? "text-align:right;" : ""}font-size:12px;color:#5e5678;background:#f6f5fa;">${t}</th>`;
   const td = (t, style = "") => `<td style="${cell}${style}">${t}</td>`;
+  // Sur cellulaire, « 85 % » ne doit jamais être coupé; « 22/25 » et son pourcentage vont sur deux lignes.
+  const score = (x) => x.text.split(" (").map(t => e(t.replace(")", "")).replace(/\s/g, "&nbsp;")).join("<br>");
+  const num = "text-align:right;white-space:nowrap;";
   const money = (n) => `<span style="color:${n < 0 ? "#b42318" : "#0f6b4f"};font-weight:bold;white-space:nowrap;">${formatMoney(n)}</span>`;
   const table = (head, rows) => `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 14px;"><tr>${head}</tr>${rows}</table>`;
   const section = (k) => {
     const color = k.child === "Victor" ? "#1b5aae" : "#a8235f";
     const results = k.results.length ? table(
-      th("Date") + th("Matière") + th("Travail") + th("Note", 1) + th("Moyenne du groupe", 1) + th("Écart", 1) + th("Montant", 1),
-      k.results.map(l => `<tr>${td(e(formatDateFr(l.r.date)), "white-space:nowrap;")}${td(e(l.subject))}${td(`${e(l.r.desc || l.r.category)}${l.extra ? `<br><span style="font-size:12px;color:#5e5678;">${e(l.extra)}</span>` : ""}`)}${td(l.note ? `<b>${l.note.text}</b>` : "—", "text-align:right;")}${td(l.avg ? l.avg.text : l.graded ? "non saisie" : "—", "text-align:right;")}${td(l.diffText || "—", `text-align:right;color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
+      th("Travail") + th("Note", 1) + th("Groupe", 1) + th("Écart", 1) + th("Montant", 1),
+      k.results.map(l => `<tr>${td(`${e(l.r.desc || l.r.category)}<br><span style="font-size:12px;color:#5e5678;">${[l.subject, formatDateFr(l.r.date), l.extra].filter(Boolean).map(e).join(" · ")}</span>`)}${td(l.note ? `<b>${score(l.note)}</b>` : "—", num)}${td(l.avg ? score(l.avg) : l.graded ? "non<br>saisie" : "—", num)}${td(l.diffText || "—", `${num}color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
     ) : `<p style="color:#5e5678;">Aucun résultat pour cette période.</p>`;
     const average = k.average ? `<p style="margin:0 0 8px;">Moyenne des ${k.average.n} travaux : <b>${fmtNum(k.average.note)} %</b>, groupe : <b>${fmtNum(k.average.avg)} %</b></p>` : "";
     const others = k.others.length ? `<h3 style="font-size:15px;margin:14px 0 0;">Autres transactions</h3>${table(
-      th("Date") + th("Catégorie") + th("Description") + th("Montant", 1),
-      k.others.map(l => `<tr>${td(e(formatDateFr(l.r.date)), "white-space:nowrap;")}${td(e(l.r.category))}${td(e(l.r.desc || ""))}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
+      th("Description") + th("Montant", 1),
+      k.others.map(l => `<tr>${td(`${e(l.r.desc || l.r.category)}<br><span style="font-size:12px;color:#5e5678;">${e(l.r.category)} · ${e(formatDateFr(l.r.date))}</span>`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
     return `<h2 style="font-size:19px;margin:26px 0 4px;padding-bottom:6px;border-bottom:3px solid ${color};color:${color};">${e(k.child)}</h2>${results}${average}${others}<p style="margin:0;">Total de la période : ${money(k.total)} &nbsp;·&nbsp; Solde actuel : <b>${k.balance} $</b></p>`;
   };
-  return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}</p>${kids.map(section).join("")}</div>`;
+  return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}<br>Groupe = moyenne du groupe</p>${kids.map(section).join("")}</div>`;
 }
 function reportPlain(kids, scope) {
   const line = (l) => `- ${formatDateFr(l.r.date)} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${formatMoney(l.r.amount)}`;
