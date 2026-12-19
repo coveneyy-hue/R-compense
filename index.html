@@ -220,12 +220,17 @@
     #installBtn { padding:0 12px; }
 
     /* Synchronisation */
-    #syncPill { min-height:32px; margin-top:8px; padding:0 10px; display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--muted); border-radius:16px; }
+    #syncPill:disabled svg { animation:rcSpin .8s linear infinite; }
+    #syncPill svg { color:var(--accent); }
+    #syncPill[data-state="off"]::before { display:none; }
+    @keyframes rcSpin { to { transform:rotate(360deg); } }
+    @media (prefers-reduced-motion:reduce) { #syncPill:disabled svg { animation:none; } }
+    #syncPill { min-height:44px; margin-top:4px; padding:0 10px; display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--muted); border-radius:16px; }
     #syncPill::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--muted); }
     #syncPill[data-state="ok"]::before { background:var(--gain); }
     #syncPill[data-state="error"] { color:var(--warn); }
     #syncPill[data-state="error"]::before { background:var(--warn); }
-    #syncPill[hidden], #syncForm[hidden], #syncActions[hidden], #homeGoalsWrap[hidden] { display:none; }
+    #syncForm[hidden], #syncActions[hidden], #homeGoalsWrap[hidden] { display:none; }
     .wideOnly { display:none; }
     #homeRight { display:contents; }
 
@@ -273,12 +278,25 @@
       #statTiles { grid-column:1 / -1; gap:12px; }
       #dbInfo { grid-column:1 / -1; }
 
-      #entrySheet { left:auto; top:0; width:460px; max-height:none; border-radius:22px 0 0 22px; box-shadow:-8px 0 30px rgba(15,8,35,.25); }
-      .sheetHead { padding-top:18px; }
-      #sheetBackdrop { background:rgba(15,8,35,.3); }
+      #entrySheet { left:50%; top:50%; right:auto; bottom:auto; transform:translate(-50%,-50%); width:min(1040px,calc(100vw - 64px)); max-height:calc(100dvh - 64px); border-radius:22px; box-shadow:0 20px 60px rgba(15,8,35,.45); }
+      .sheetHead { padding:20px 20px 12px 28px; }
+      .sheetHead h2 { font-size:24px; }
+      .sheetBody { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 24px; align-items:start; padding:4px 28px 24px; }
+      .sheetBody > :first-child, #schoolFields, #recogFields, #achatField, #avanceField, #amtHint, #subjectHistory { grid-column:1 / -1; }
+      .sheetBody .fieldRow, #schoolScoreRow { gap:16px; }
+      #amtHint { order:1; margin-top:-12px; }
+      #subjectHistory { order:2; }
+      #schoolFields:not([hidden]), #recogFields:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px; align-items:start; }
+      #victorHint, #rulesInfoBtn { grid-column:1 / -1; }
+      #rulesInfoBtn { justify-self:start; }
+      #nb100Wrap { align-self:end; min-height:48px; }
+      .sheetFoot { justify-content:flex-end; padding:16px 28px 20px; }
+      #saveDiskBtn { flex:none; min-width:260px; }
+      #deleteEntryBtn { margin-right:auto; }
+      #sheetBackdrop { background:rgba(15,8,35,.6); }
       .chip { min-height:38px; }
       #toast, #installBanner { left:auto; right:24px; bottom:24px; min-width:320px; max-width:460px; }
-      #toast.top { top:auto; bottom:24px; right:484px; }
+      #toast.top { top:24px; bottom:auto; }
     }
   </style>
 </head>
@@ -292,7 +310,10 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span id="addBtnLabel">Ajouter</span>
     </button>
-    <button id="syncPill" type="button" title="Synchroniser maintenant" hidden><span id="syncPillText" role="status"></span></button>
+    <button id="syncPill" type="button" title="Synchroniser et actualiser" data-state="off">
+      <span id="syncPillText" role="status">Actualiser</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg>
+    </button>
   </header>
 
   <main id="appMain">
@@ -1234,9 +1255,8 @@ function setSyncState(state, message = "") {
   const on = !!SYNC?.token;
   const last = SYNC?.lastSync ? formatTS(SYNC.lastSync).slice(0, 16) : "";
   const short = { busy: "Synchronisation…", pending: "Envoi en attente", ok: "Synchronisé", error: "Non synchronisé" }[state] || "";
-  $("syncPill").hidden = !on;
-  $("syncPill").dataset.state = state;
-  $("syncPillText").textContent = short;
+  $("syncPill").dataset.state = on ? state : "off";
+  $("syncPillText").textContent = on ? short : "Actualiser";
   $("syncStatus").textContent = !on
     ? (SYNC?.repo ? "Déconnecté. Les données restent sur cet appareil." : "Non configuré. Les données restent sur cet appareil seulement.")
     : state === "error" ? `${message}${last ? ` Dernière synchronisation : ${last}.` : ""}`
@@ -1293,6 +1313,15 @@ async function disconnectSync() {
   await saveSync({ ...SYNC, token: null, etag: null });
   setSyncState("off");
 }
+/** L'application installée n'a pas de barre de navigateur : synchronise, cherche une nouvelle version, puis recharge. */
+async function refreshApp() {
+  if (!confirmLeaveSettings()) return;
+  $("syncPill").disabled = true;
+  const limit = (promise, ms) => Promise.race([promise, new Promise(r => setTimeout(r, ms))]).catch(() => {});
+  await limit(syncNow(), 10000);
+  if ("serviceWorker" in navigator) await limit(navigator.serviceWorker.getRegistration().then(reg => reg && reg.update()), 5000);
+  window.location.reload();
+}
 async function initSync() {
   SYNC = (await dbGet(STORE_CONFIG, "sync"))?.data || null;
   LAST_SHARED_CFG = stableJSON(sharedCfg(CFG));
@@ -1301,7 +1330,7 @@ async function initSync() {
   if (SYNC?.token) $("syncForm").hidden = true;
   $("syncConnectBtn").addEventListener("click", connectSync);
   $("syncNowBtn").addEventListener("click", syncNow);
-  $("syncPill").addEventListener("click", syncNow);
+  $("syncPill").addEventListener("click", refreshApp);
   $("syncDisconnectBtn").addEventListener("click", disconnectSync);
   window.addEventListener("online", syncNow);
   window.addEventListener("focus", syncNow);
