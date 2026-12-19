@@ -571,6 +571,7 @@
       </div>
       <div class="card">
         <h2 class="chartTitle">Notes par matière</h2>
+        <div style="margin:8px 0;"><label for="semesterSelect">Période, selon la date du travail</label><select id="semesterSelect"></select></div>
         <div class="muted">Moyenne des notes d'École sur 100, de la plus forte à la plus faible. Le trait marque la moyenne de la classe. Touche une matière pour voir son évolution.</div>
         <div id="matiereBars" class="stack" style="margin-top:8px;gap:2px;"></div>
       </div>
@@ -610,6 +611,18 @@
             <div><label for="portalUrl">Adresse ouverte par l'icône « Portail »</label><input id="portalUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…" /></div>
             <div class="hint" style="margin:0;">Cette adresse suit la synchronisation privée, sur tous tes appareils.</div>
             <button id="savePortalBtn" class="secondaryBtn" type="button">Enregistrer</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details data-section="semesters">
+          <summary>Dates des semestres<span class="dirtyBadge" hidden>Non enregistré</span></summary>
+          <div class="detailsBody">
+            <div class="fieldRow"><div><label for="sem1Day">Début du 1er semestre : jour</label><input id="sem1Day" type="number" inputmode="numeric" min="1" max="31" /></div><div><label for="sem1Month">Mois</label><select id="sem1Month"><option value="01">janvier</option><option value="02">février</option><option value="03">mars</option><option value="04">avril</option><option value="05">mai</option><option value="06">juin</option><option value="07">juillet</option><option value="08">août</option><option value="09">septembre</option><option value="10">octobre</option><option value="11">novembre</option><option value="12">décembre</option></select></div></div>
+            <div class="fieldRow"><div><label for="sem2Day">Début du 2e semestre : jour</label><input id="sem2Day" type="number" inputmode="numeric" min="1" max="31" /></div><div><label for="sem2Month">Mois</label><select id="sem2Month"><option value="01">janvier</option><option value="02">février</option><option value="03">mars</option><option value="04">avril</option><option value="05">mai</option><option value="06">juin</option><option value="07">juillet</option><option value="08">août</option><option value="09">septembre</option><option value="10">octobre</option><option value="11">novembre</option><option value="12">décembre</option></select></div></div>
+            <div class="hint" style="margin:0;">Chaque semestre finit la veille du suivant. Stats choisit celui d'aujourd'hui pour les notes par matière. Ces dates suivent la synchronisation.</div>
+            <button id="saveSemestersBtn" class="secondaryBtn" type="button">Enregistrer</button>
           </div>
         </details>
       </div>
@@ -3667,6 +3680,51 @@ function renderGoals() {
 
 /* ========================= Statistiques ========================= */
 let STATS_MONTH = null;    // mois touché dans le graphique, sinon le plus récent
+let STATS_SEMESTER = null; // semestre choisi (date de début) ou « all »; null = celui d'aujourd'hui
+/** Début des semestres (mois-jour), réglable : le 1er va jusqu'à la veille du 2e, et l'inverse. */
+function semesterStarts() {
+  const c = CFG.semesters || {}, ok = (v) => /^\d{2}-\d{2}$/.test(v || "");
+  return ok(c.first) && ok(c.second) && c.second < c.first ? c : { first: "08-01", second: "02-15" };
+}
+function semesterOf(day) {
+  const { first, second } = semesterStarts(), y = Number(day.slice(0, 4)), md = day.slice(5);
+  return md >= first ? `${y}-${first}` : md >= second ? `${y}-${second}` : `${y - 1}-${first}`;
+}
+function semesterLabel(key) {
+  if (key === "all") return "Toutes les notes";
+  const { first, second } = semesterStarts(), y = Number(key.slice(0, 4)), isFirst = key.endsWith(first);
+  const end = new Date(`${isFirst ? `${y + 1}-${second}` : `${y}-${first}`}T12:00:00`);
+  end.setDate(end.getDate() - 1);
+  return `${formatDateFr(key)} au ${formatDateFr(localDay(end.getTime()))}`;
+}
+function loadSemestersUI() {
+  const { first, second } = semesterStarts();
+  for (const [id, v] of [["sem1", first], ["sem2", second]]) { $(`${id}Month`).value = v.slice(0, 2); $(`${id}Day`).value = String(Number(v.slice(3))); }
+}
+async function saveSemestersFromUI() {
+  const read = (id) => {
+    const month = $(`${id}Month`).value, day = Number($(`${id}Day`).value);
+    return Number.isInteger(day) && day >= 1 && day <= new Date(2027, Number(month), 0).getDate() ? `${month}-${String(day).padStart(2, "0")}` : null;
+  };
+  const first = read("sem1"), second = read("sem2");
+  if (!first || !second) return setStatus("Vérifie le jour : il n'existe pas dans ce mois.");
+  if (second >= first) return setStatus("Le 2e semestre doit commencer plus tôt dans l'année civile que le 1er, par exemple février et août.");
+  CFG.semesters = { first, second };
+  await saveConfig(CFG);
+  STATS_SEMESTER = null; STATS_POINT = null;
+  loadSettingsSection("semesters");
+  renderStats();
+  setStatus("Dates des semestres enregistrées ✅");
+}
+/** Le semestre d'aujourd'hui est toujours offert et choisi d'avance, même s'il est encore vide. */
+function renderSemesterSelect(school) {
+  const now = semesterOf(todayISO());
+  const keys = [...new Set([now, ...school.map(r => semesterOf(r.date))])].sort().reverse();
+  if (STATS_SEMESTER !== "all" && !keys.includes(STATS_SEMESTER)) STATS_SEMESTER = null;
+  const chosen = STATS_SEMESTER || now;
+  $("semesterSelect").innerHTML = [...keys, "all"].map(x => `<option value="${x}"${x === chosen ? " selected" : ""}>${semesterLabel(x)}${x === now ? " · actuel" : ""}</option>`).join("");
+  return chosen;
+}
 let STATS_MATIERE = null;  // matière choisie
 let STATS_POINT = null;    // note touchée dans le graphique, sinon la plus récente
 const SHORT_MONTHS = ["janv","févr","mars","avr","mai","juin","juil","août","sept","oct","nov","déc"];
@@ -3709,19 +3767,21 @@ function renderStats() {
   const totalGains = months.reduce((s, m) => s + m.gains, 0);
   const totalDebits = months.reduce((s, m) => s + m.debits, 0);
 
-  const school = mine
+  const allSchool = mine
     .filter(r => (r.category || "").toLowerCase().trim() === "école" && Number.isFinite(r.note))
     .map(r => {
       const den = Number(r.denominator) > 0 ? Number(r.denominator) : 100;
       return { ...r, pct: r.note * 100 / den, classPct: r.moyenne * 100 / den >= MIN_CLASS_PCT ? r.moyenne * 100 / den : null, subject: r.matiere || "Sans matière" };
     })
     .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.id || 0) - (b.id || 0));
+  const semester = renderSemesterSelect(allSchool);
+  const school = semester === "all" ? allSchool : allSchool.filter(r => semesterOf(r.date) === semester);
   const overall = school.length ? Math.round(school.reduce((s, r) => s + r.pct, 0) / school.length) : null;
 
   $("statTiles").innerHTML = [
     ["Gains, 12 mois", `${totalGains} $`],
     ["Dépenses, 12 mois", `${totalDebits} $`],
-    ["Moyenne École", overall === null ? "—" : `${overall} %`]
+    [semester === "all" ? "Moyenne École, toutes les notes" : "Moyenne École, semestre", overall === null ? "—" : `${overall} %`]
   ].map(([lbl, val]) => `<div class="statTile"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`).join("");
 
   renderMonthChart(months);
@@ -3794,7 +3854,7 @@ function renderMatieres(school) {
   }).sort((a, b) => b.avg - a.avg || compareMatieres(a.subject, b.subject));
 
   if (rows.length === 0) {
-    $("matiereBars").innerHTML = `<div class="emptyMsg">Aucune note d'École pour ${escapeHtml(ACTIVE_CHILD)} pour l'instant.</div>`;
+    $("matiereBars").innerHTML = `<div class="emptyMsg">Aucune note d'École pour ${escapeHtml(ACTIVE_CHILD)} pendant cette période.</div>`;
     $("matiereDetailCard").hidden = true;
     return;
   }
@@ -3866,6 +3926,8 @@ const SETTINGS_SECTIONS = [
     load: loadRulesUI },
   { key: "recog", label: "Suivis et certificats", save: "saveRecogBtn", fields: ["recogSuiviTypes", "recogSuiviAmount", "recogCertTypes"],
     load: loadRecogUI },
+  { key: "semesters", label: "Dates des semestres", save: "saveSemestersBtn", fields: ["sem1Day", "sem1Month", "sem2Day", "sem2Month"],
+    load: loadSemestersUI },
   { key: "mail", label: "Rapport par courriel", save: "saveMailBtn", fields: ["mailTo", "mailUrl", "mailKey"],
     load: loadMailUI },
   { key: "portal", label: "Portail de l'école", save: "savePortalBtn", fields: ["portalUrl"],
@@ -4403,6 +4465,12 @@ async function init() {
   $("txLimitSelect").addEventListener("change", () => {
     TX_LIMIT = parseInt($("txLimitSelect").value, 10);
     renderTable();
+  });
+  $("saveSemestersBtn").addEventListener("click", saveSemestersFromUI);
+  $("semesterSelect").addEventListener("change", () => {
+    STATS_SEMESTER = $("semesterSelect").value;
+    STATS_POINT = null;
+    renderStats();
   });
   $("sortSelect").addEventListener("change", () => {
     const [col, dir] = $("sortSelect").value.split(":");
