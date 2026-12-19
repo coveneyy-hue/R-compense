@@ -1202,8 +1202,8 @@ async function saveConfig(cfg) {
 }
 
 /* ========================= Logging ========================= */
-async function logAction(actionName, amount, details, tx) {
-  await dbAdd(STORE_LOG, { ts: Date.now(), action: actionName, amount: amount, details: details || "", ...(tx ? { tx } : {}) });
+async function logAction(actionName, amount, details, tx, change) {
+  await dbAdd(STORE_LOG, { ts: Date.now(), action: actionName, amount: amount, details: details || "", ...(tx ? { tx } : {}), ...(change || {}) });
 }
 
 /* ========================= Synchronisation GitHub =========================
@@ -2125,7 +2125,8 @@ async function saveOrUpdate() {
     if (existing) record.createdAt = normalizeTimestamp(existing.createdAt, defaultCreatedAtNoon());
     record.updatedAt = Date.now();
     await dbPut(STORE_TX, record);
-    await logAction("UPDATE", amt, `Modif: ${ACTIVE_CHILD} | ${cat}${matiere ? " | " + matiere : ""} | ${desc}`);
+    await logAction("UPDATE", amt, `Modif: ${ACTIVE_CHILD} | ${cat}${matiere ? " | " + matiere : ""} | ${desc}`, null,
+      existing ? { txId: EDIT_ID, before: existing.child === ACTIVE_CHILD ? existing.amount : 0 } : null);
     setEditMode(false);
     EDIT_ID = null;
     await refreshData();
@@ -2571,7 +2572,7 @@ async function transferImport() {
       const old = byId.get(row.match.id);
       before.push(old);
       puts.push({ ...old, ...values, updatedAt: Date.now() });
-      logs.push({ action: "UPDATE", amount: values.amount, details: `Modif (import): ${details}` });
+      logs.push({ action: "UPDATE", txId: old.id, before: old.amount, amount: values.amount, details: `Modif (import): ${details}` });
     } else {
       const rec = { ...values, recogType: null, nb100: null, achatId: null, avanceId: null, createdAt: Date.now(), updatedAt: null, id: newId() };
       added.push(rec.id);
@@ -2587,7 +2588,7 @@ async function transferImport() {
   await refreshData();
   const total = puts.reduce((s, r) => s + r.amount, 0) - before.reduce((s, r) => s + r.amount, 0);
   toast(`${puts.length} note${puts.length > 1 ? "s" : ""} transférée${puts.length > 1 ? "s" : ""} pour ${child} : ${formatMoney(total)}`, async () => {
-    await writeImport(before.map(r => ({ ...r, updatedAt: Date.now() })), added, [{ action: "DELETE", amount: -total, details: `Annulation de l'import: ${child} | ${[...new Set(puts.map(r => r.matiere))].join(", ")} | ${puts.length} note(s)` }]);
+    await writeImport(before.map(r => ({ ...r, updatedAt: Date.now() })), added, [...before.map(r => ({ action: "UPDATE", txId: r.id, before: puts.find(p => p.id === r.id).amount, amount: r.amount, details: `Annulation (import): ${r.child} | ${r.category} | ${r.desc}` })), { action: "DELETE", amount: -total, details: `Annulation de l'import: ${child} | ${[...new Set(puts.map(r => r.matiere))].join(", ")} | ${puts.length} note(s)` }]);
     await refreshData();
     setStatus("Import annulé");
   });
@@ -2720,25 +2721,64 @@ function deletedRow(l) {
     : { id: null, child, category, matiere: hasSubject ? rest[0] : null, desc: rest.slice(hasSubject ? 1 : 0).join(" | "), date: "", amount: -l.amount, partial: true };
 }
 const REPORT_KINDS = { add: ["Ajoutée", "#0f6b4f"], update: ["Mise à jour", "#8a4b00"], delete: ["Supprimée", "#b42318"] };
-/** Ce qui a été ajouté, mis à jour ou supprimé dans la période. La date du travail n'est jamais prise en compte. */
+/** Changements de montant d'une transaction, du plus ancien au plus récent : { ts, from, to }. « from » est null s'il est inconnu.
+    Depuis la version 22, le journal garde le numéro de la transaction et l'ancien montant. Avant, on les retrouve par le titre et l'heure. */
+function amountChanges(r) {
+  const text = [r.child, r.category, r.matiere, r.desc].filter(Boolean).join(" | ");
+  const strip = (l) => String(l.details).replace(/^(Ajout|Modif)( \(import\))?: /, "");
+  const exact = REPORT_LOG.filter(l => l.action === "UPDATE" && l.txId === r.id);
+  const created = normalizeTimestamp(r.createdAt, 0), updated = normalizeTimestamp(r.updatedAt, 0);
+  let old = !updated ? [] : REPORT_LOG.filter(l => l.action === "UPDATE" && !l.txId && strip(l) === text && l.ts >= created && l.ts <= updated + 3000);
+  const firstExact = exact.length ? Math.min(...exact.map(l => l.ts)) : Infinity;
+  old = old.filter(l => l.ts < firstExact);
+  const steps = [...old, ...exact].sort((a, b) => a.ts - b.ts);
+  if (!steps.length) return [];
+  let prev = null;
+  if (old.length) {
+    const near = REPORT_LOG.filter(l => l.action === "ADD" && Math.abs(l.ts - created) < 3000 && String(l.details).includes(`: ${r.child} | `));
+    const add = near.length === 1 ? near[0] : near.find(l => strip(l) === text);
+    if (add) prev = add.amount;
+  }
+  const changes = steps.map(l => {
+    const from = Number.isFinite(l.before) ? l.before : prev;
+    prev = l.amount;
+    return { ts: l.ts, from, to: l.amount };
+  });
+  return prev === r.amount ? changes : []; // journal incomplet : on ne devine pas
+}
+/** Ce qui a été ajouté, mis à jour ou supprimé dans la période. La date du travail n'est jamais prise en compte.
+    Une mise à jour ne compte que pour la différence de montant : le reste a déjà compté à l'ajout. */
 function reportRows(child, opt) {
   const inside = (v) => { const ts = normalizeTimestamp(v, 0), day = ts > 0 ? localDay(ts) : ""; return day >= opt.from && day <= opt.to; };
   const wanted = (r) => r.child === child && (opt.others || isResultCat(r.category));
+  // Argent compté dans la période : le montant d'origine si l'ajout y est, plus les différences des mises à jour qui y sont.
+  const life = (r) => {
+    const all = amountChanges(r), delta = (list) => list.reduce((s, c) => s + (c.from === null ? 0 : c.to - c.from), 0);
+    const added = inside(r.createdAt), changes = all.filter(c => inside(c.ts));
+    return { added, changes, earned: (added ? r.amount - delta(all) : 0) + delta(changes) };
+  };
   const rows = [];
   for (const r of ALL_DATA) {
     if (!wanted(r)) continue;
-    const kind = inside(r.createdAt) ? "add" : r.updatedAt && inside(r.updatedAt) ? "update" : null;
-    if (kind) rows.push({ ...r, kind, at: entryTime(r) });
+    const { added, changes, earned } = life(r);
+    const kind = added ? "add" : changes.length || (r.updatedAt && inside(r.updatedAt)) ? "update" : null;
+    if (!kind) continue;
+    const from = changes.length ? changes[0].from : null, to = changes.length ? changes[changes.length - 1].to : r.amount;
+    const change = kind === "add" ? "" : from === null ? `ancien montant inconnu, montant actuel : ${to} $` : from === to ? `montant inchangé : ${to} $` : `montant : ${from} $ → ${to} $`;
+    rows.push({ ...r, amount: earned, change, kind, at: entryTime(r) });
   }
   const present = new Set(ALL_DATA.map(r => r.id));
   for (const l of REPORT_LOG) {
     if (l.action !== "DELETE" || !String(l.details).startsWith("Suppression: ") || !inside(l.ts)) continue;
     const r = deletedRow(l);
-    if (wanted(r) && !(r.id && present.has(r.id))) rows.push({ ...r, kind: "delete", at: l.ts });
+    if (!wanted(r) || (r.id && present.has(r.id))) continue;
+    const lived = r.partial ? { added: false, earned: 0 } : life({ ...r, amount: l.amount });
+    rows.push({ ...r, amount: r.amount + lived.earned, change: lived.added ? "ajoutée dans la même période" : "", kind: "delete", at: l.ts });
   }
   const order = Object.keys(REPORT_KINDS);
   return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.at - b.at || (a.id || 0) - (b.id || 0));
 }
+function reportMoney(n) { return n ? formatMoney(n) : "0 $"; }
 function fmtNum(n) { return n.toLocaleString("fr-CA", { maximumFractionDigits: 1 }); }
 /** Une moyenne de classe plus basse n'a pas vraiment été saisie : Stats et le rapport l'ignorent. Les montants ne changent pas. */
 const MIN_CLASS_PCT = 50;
@@ -2785,7 +2825,7 @@ function reportHTML(kids, scope) {
   // Sur cellulaire, « 85 % » ne doit jamais être coupé; « 22/25 » et son pourcentage vont sur deux lignes.
   const score = (x) => x.text.split(" (").map(t => e(t.replace(")", "")).replace(/\s/g, "&nbsp;")).join("<br>");
   const num = "text-align:right;white-space:nowrap;";
-  const money = (n) => `<span style="color:${n < 0 ? "#b42318" : "#0f6b4f"};font-weight:bold;white-space:nowrap;">${formatMoney(n)}</span>`;
+  const money = (n) => `<span style="color:${n < 0 ? "#b42318" : n ? "#0f6b4f" : "#5e5678"};font-weight:bold;white-space:nowrap;">${reportMoney(n)}</span>`;
   const title = (l) => { const t = e(l.r.desc || l.r.category); return l.r.kind === "delete" ? `<s>${t}</s>` : t; };
   const kind = (l) => `<b style="color:${REPORT_KINDS[l.r.kind][1]};">${REPORT_KINDS[l.r.kind][0]}</b>`;
   const table = (head, rows) => `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 14px;"><tr>${head}</tr>${rows}</table>`;
@@ -2793,24 +2833,24 @@ function reportHTML(kids, scope) {
     const color = k.child === "Victor" ? "#1b5aae" : "#a8235f";
     const results = k.results.length ? table(
       th("Travail") + th("Note", 1) + th("Groupe", 1) + th("Écart", 1) + th("Montant", 1),
-      k.results.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.subject, l.r.date && formatDateFr(l.r.date), l.extra].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(l.note ? `<b>${score(l.note)}</b>` : "—", num)}${td(l.avg ? score(l.avg) : l.graded ? "non<br>saisie" : "—", num)}${td(l.diffText || "—", `${num}color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
+      k.results.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.subject, l.r.date && formatDateFr(l.r.date), l.extra, l.r.change].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(l.note ? `<b>${score(l.note)}</b>` : "—", num)}${td(l.avg ? score(l.avg) : l.graded ? "non<br>saisie" : "—", num)}${td(l.diffText || "—", `${num}color:${l.diff > 0 ? "#0f6b4f" : l.diff < 0 ? "#b42318" : "#1e0f46"};`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join("")
     ) : `<p style="color:#5e5678;">Aucune note ajoutée, mise à jour ou supprimée.</p>`;
     const average = k.average ? `<p style="margin:0 0 8px;">Moyenne des ${k.average.n} travaux : <b>${fmtNum(k.average.note)} %</b>, groupe : <b>${fmtNum(k.average.avg)} %</b></p>` : "";
     const others = k.others.length ? `<h3 style="font-size:15px;margin:14px 0 0;">Autres transactions</h3>${table(
       th("Description") + th("Montant", 1),
-      k.others.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.r.category, l.r.date && formatDateFr(l.r.date)].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
+      k.others.map(l => `<tr>${td(`${title(l)}<br><span style="font-size:12px;color:#5e5678;">${[kind(l), ...[l.r.category, l.r.date && formatDateFr(l.r.date), l.r.change].filter(Boolean).map(e)].join(" · ")}</span>`)}${td(money(l.r.amount), "text-align:right;")}</tr>`).join(""))}` : "";
     return `<h2 style="font-size:19px;margin:26px 0 4px;padding-bottom:6px;border-bottom:3px solid ${color};color:${color};">${e(k.child)}</h2>${results}${average}${others}<p style="margin:0;">Total de la période : ${money(k.total)} &nbsp;·&nbsp; Solde actuel : <b>${k.balance} $</b></p>`;
   };
   return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}<br>Groupe = moyenne du groupe</p>${kids.map(section).join("")}</div>`;
 }
 function reportPlain(kids, scope) {
-  const line = (l) => `- ${REPORT_KINDS[l.r.kind][0]}${l.r.date ? ` | ${formatDateFr(l.r.date)}` : ""} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${formatMoney(l.r.amount)}`;
+  const line = (l) => `- ${REPORT_KINDS[l.r.kind][0]}${l.r.date ? ` | ${formatDateFr(l.r.date)}` : ""} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.r.change ? ` | ${l.r.change}` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${reportMoney(l.r.amount)}`;
   return `Rapport R-compense\n${scope}\n\n${kids.map(k => [
     k.child.toUpperCase(),
     ...(k.results.length ? k.results.map(line) : ["Aucune note ajoutée, mise à jour ou supprimée."]),
     ...(k.average ? [`Moyenne des ${k.average.n} travaux : ${fmtNum(k.average.note)} %, groupe : ${fmtNum(k.average.avg)} %`] : []),
     ...(k.others.length ? ["Autres transactions", ...k.others.map(line)] : []),
-    `Total de la période : ${formatMoney(k.total)} | Solde actuel : ${k.balance} $`
+    `Total de la période : ${reportMoney(k.total)} | Solde actuel : ${k.balance} $`
   ].join("\n")).join("\n\n")}\n`;
 }
 
@@ -4208,7 +4248,7 @@ async function importJSON(file) {
   }
   if (Array.isArray(payload.log)) {
     for (const l of payload.log) {
-      newLog.push({ id: logId(l.id), ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || ""), ...(l.tx && typeof l.tx === "object" ? { tx: l.tx } : {}) });
+      newLog.push({ id: logId(l.id), ts: Number(l.ts || Date.now()), action: String(l.action || "IMPORT"), amount: Math.round(Number(l.amount || 0)), details: String(l.details || ""), ...(l.tx && typeof l.tx === "object" ? { tx: l.tx } : {}), ...(Number.isFinite(l.txId) && Number.isFinite(l.before) ? { txId: l.txId, before: l.before } : {}) });
     }
   }
   // Restaurer achats (version 2+) — IDs originaux préservés pour garder les liens avec les transactions
