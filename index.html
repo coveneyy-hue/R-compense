@@ -2727,9 +2727,11 @@ function reportRows(child, opt) {
   return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.at - b.at || (a.id || 0) - (b.id || 0));
 }
 function fmtNum(n) { return n.toLocaleString("fr-CA", { maximumFractionDigits: 1 }); }
-/** Valeur affichée d'une note ou d'une moyenne; une moyenne de 0 veut dire « jamais saisie ». */
+/** Une moyenne de classe plus basse n'a pas vraiment été saisie : Stats et le rapport l'ignorent. Les montants ne changent pas. */
+const MIN_CLASS_PCT = 50;
+/** Valeur affichée d'une note ou d'une moyenne. */
 function reportScore(value, den, isAverage) {
-  if (!Number.isFinite(value) || (isAverage && value <= 0)) return null;
+  if (!Number.isFinite(value) || (isAverage && !(value * 100 / den >= MIN_CLASS_PCT))) return null;
   const pct = value * 100 / den;
   return { pct, text: den === 100 ? `${fmtNum(pct)} %` : `${value.toLocaleString("fr-CA")}/${den.toLocaleString("fr-CA")} (${fmtNum(pct)} %)` };
 }
@@ -3711,7 +3713,7 @@ function renderStats() {
     .filter(r => (r.category || "").toLowerCase().trim() === "école" && Number.isFinite(r.note))
     .map(r => {
       const den = Number(r.denominator) > 0 ? Number(r.denominator) : 100;
-      return { ...r, pct: r.note * 100 / den, classPct: r.moyenne > 0 ? r.moyenne * 100 / den : null, subject: r.matiere || "Sans matière" };
+      return { ...r, pct: r.note * 100 / den, classPct: r.moyenne * 100 / den >= MIN_CLASS_PCT ? r.moyenne * 100 / den : null, subject: r.matiere || "Sans matière" };
     })
     .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.id || 0) - (b.id || 0));
   const overall = school.length ? Math.round(school.reduce((s, r) => s + r.pct, 0) / school.length) : null;
