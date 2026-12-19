@@ -1529,7 +1529,7 @@ function closeRulesModal() { if (isRulesOpen()) history.back(); }
 function handleBackGesture() {
   if (isDupOpen()) hideDuplicate();
   else if (isRulesOpen()) $("rulesModal").classList.remove("open");
-  else if (isImportOpen()) $("importModal").classList.remove("open");
+  else if (isImportOpen()) hideImport();
   else if (isSheetOpen()) hideSheet();
   else if (CURRENT_TAB !== "home") {
     // Le geste retour a déjà retiré l'entrée d'historique : on la remet si l'on reste dans Réglages.
@@ -2185,16 +2185,25 @@ function importErrors(row) {
 function isImportOpen() { return $("importModal").classList.contains("open"); }
 function openImport() {
   if (isImportOpen() || isSheetOpen()) return;
-  if (!IMPORT) {
-    renderSelectOptions($("impChild"), FIXED_KIDS, ACTIVE_CHILD);
-    renderMatiereSelect("", $("impMatiere"));
-  }
+  renderSelectOptions($("impChild"), FIXED_KIDS, ACTIVE_CHILD);
+  renderMatiereSelect("", $("impMatiere"));
   showImportStep();
   $("importModal").classList.add("open");
   history.pushState({ rc: "import" }, "");
-  if (!IMPORT) $("impText").focus();
+  $("impText").focus();
 }
 function closeImport() { if (isImportOpen()) history.back(); }
+/** Bouton X, Échap, retour arrière et fin du transfert passent tous ici : rien n'est conservé. */
+function hideImport() {
+  $("importModal").classList.remove("open");
+  IMPORT = null;
+  $("impText").value = "";
+  $("impRows").innerHTML = "";
+  $("impSkippedList").innerHTML = "";
+  $("impSkipped").open = false;
+  $("impNextBtn").disabled = false;
+  for (const id of ["impTextErr", "impMatiereErr"]) $(id).classList.remove("show");
+}
 function showImportStep() {
   const review = !!IMPORT;
   $("impStep1").hidden = review;
@@ -2213,6 +2222,7 @@ async function analyseImport() {
   $("impTextErr").classList.toggle("show", empty);
   if (empty) return;
   const found = matchImportRows(rows, await dbGetAll(STORE_TX), child, matiere);
+  if (!isImportOpen()) return;
   IMPORT = { child, matiere, rows, skipped };
   rows.forEach((row, i) => {
     Object.assign(row, found[i]);
@@ -2308,6 +2318,7 @@ async function transferImport() {
   }
   // L'autre appareil a pu ajouter ces notes entre-temps : on revérifie juste avant d'écrire.
   const existing = await dbGetAll(STORE_TX);
+  if (!IMPORT) return; // fenêtre fermée entre-temps
   const byId = new Map(existing.map(r => [r.id, r]));
   const found = matchImportRows(IMPORT.rows, existing, IMPORT.child, IMPORT.matiere);
   let changed = 0;
@@ -2339,8 +2350,6 @@ async function transferImport() {
   $("impNextBtn").disabled = true;
   try { await writeImport(puts, [], logs); }
   catch { $("impNextBtn").disabled = false; return setStatus("Échec du transfert. Rien n'a été enregistré."); }
-  IMPORT = null;
-  $("impText").value = "";
   closeImport();
   if (child !== ACTIVE_CHILD) setActiveChild(child);
   await refreshData();
