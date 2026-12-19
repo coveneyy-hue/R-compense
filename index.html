@@ -470,8 +470,8 @@
             <select id="filterCat" multiple size="5"></select>
           </div>
           <div class="fieldRow">
-            <div><label for="fromDate">Date, début</label><input id="fromDate" type="date" /></div>
-            <div><label for="toDate">Date, fin</label><input id="toDate" type="date" /></div>
+            <div><label for="fromDate">Événement, début</label><input id="fromDate" type="date" /></div>
+            <div><label for="toDate">Événement, fin</label><input id="toDate" type="date" /></div>
           </div>
           <div class="fieldRow">
             <div><label for="createdFrom">Ajouté, début</label><input id="createdFrom" type="datetime-local" /></div>
@@ -550,15 +550,17 @@
       <div id="statTiles" class="statTiles"></div>
       <div class="card">
         <h2 class="chartTitle">Gains et dépenses par mois</h2>
-        <div class="muted">12 derniers mois. Touche un mois pour voir les montants.</div>
+        <div class="muted">12 derniers mois, selon le jour de l'ajout ou de la dernière mise à jour. Touche un mois pour voir ses journées.</div>
         <div class="legend">
           <span class="legendKey"><span class="swatch" style="background:var(--viz-gain)"></span>Gains</span>
           <span class="legendKey"><span class="swatch" style="background:var(--viz-debit)"></span>Dépenses</span>
         </div>
         <div id="monthChart"></div>
         <div id="monthReadout" class="chartReadout" aria-live="polite"></div>
+        <h3 id="dayTitle" style="font-size:15px;margin:14px 0 4px;"></h3>
+        <div id="dayTable"></div>
         <details>
-          <summary style="font-size:14px;">Voir les chiffres</summary>
+          <summary style="font-size:14px;">Voir les 12 mois</summary>
           <div id="monthTable"></div>
         </details>
       </div>
@@ -569,7 +571,7 @@
       </div>
       <div class="card">
         <h2 class="chartTitle">Notes par matière</h2>
-        <div class="muted">Moyenne des notes d'École sur 100. Le trait marque la moyenne de la classe. Touche une matière pour voir son évolution.</div>
+        <div class="muted">Moyenne des notes d'École sur 100, de la plus forte à la plus faible. Le trait marque la moyenne de la classe. Touche une matière pour voir son évolution.</div>
         <div id="matiereBars" class="stack" style="margin-top:8px;gap:2px;"></div>
       </div>
       <div class="card" id="matiereDetailCard">
@@ -2690,6 +2692,11 @@ function localDay(ts) {
   const d = new Date(ts), pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+/** Moment où une transaction compte : sa dernière mise à jour, sinon son ajout.
+    Tous les gains par jour et par mois en dépendent. La date de l'événement ne sert qu'aux recherches,
+    aux doublons et à l'évolution des notes par matière. */
+function entryTime(r) { return normalizeTimestamp(r.updatedAt, 0) || normalizeTimestamp(r.createdAt, 0); }
+function entryDay(r) { const ts = entryTime(r); return ts > 0 ? localDay(ts) : ""; }
 /** Transaction supprimée, d'après le journal. Les suppressions d'avant la version 17 n'ont gardé que le titre et le montant. */
 function deletedRow(l) {
   const [child, category, ...rest] = String(l.details).slice("Suppression: ".length).split(" | ");
@@ -2708,16 +2715,16 @@ function reportRows(child, opt) {
   for (const r of ALL_DATA) {
     if (!wanted(r)) continue;
     const kind = inside(r.createdAt) ? "add" : r.updatedAt && inside(r.updatedAt) ? "update" : null;
-    if (kind) rows.push({ ...r, kind });
+    if (kind) rows.push({ ...r, kind, at: entryTime(r) });
   }
   const present = new Set(ALL_DATA.map(r => r.id));
   for (const l of REPORT_LOG) {
     if (l.action !== "DELETE" || !String(l.details).startsWith("Suppression: ") || !inside(l.ts)) continue;
     const r = deletedRow(l);
-    if (wanted(r) && !(r.id && present.has(r.id))) rows.push({ ...r, kind: "delete" });
+    if (wanted(r) && !(r.id && present.has(r.id))) rows.push({ ...r, kind: "delete", at: l.ts });
   }
   const order = Object.keys(REPORT_KINDS);
-  return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id || 0) - (b.id || 0)));
+  return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.at - b.at || (a.id || 0) - (b.id || 0));
 }
 function fmtNum(n) { return n.toLocaleString("fr-CA", { maximumFractionDigits: 1 }); }
 /** Valeur affichée d'une note ou d'une moyenne; une moyenne de 0 veut dire « jamais saisie ». */
@@ -3051,7 +3058,7 @@ function txTableHTML(rows) {
 /** Accueil sur PC : chiffres du mois en cours. */
 function renderHomeTiles() {
   const mine = ALL_DATA.filter(r => r.child === ACTIVE_CHILD);
-  const month = mine.filter(r => String(r.date || "").startsWith(todayISO().slice(0, 7)));
+  const month = mine.filter(r => entryDay(r).startsWith(todayISO().slice(0, 7)));
   const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
   $("homeTiles").innerHTML = [
     [`Solde de ${ACTIVE_CHILD}`, `${childBalance(ACTIVE_CHILD)} $`],
@@ -3688,12 +3695,14 @@ function roundedBar(x, y, w, h) {
 function renderStats() {
   const mine = ALL_DATA.filter(r => r.child === ACTIVE_CHILD);
   const keys = lastMonthKeys(12);
-  const months = keys.map(key => ({ key, gains: 0, debits: 0 }));
+  const months = keys.map(key => ({ key, gains: 0, debits: 0, days: {} }));
   const byKey = Object.fromEntries(months.map(m => [m.key, m]));
   for (const r of mine) {
-    const m = byKey[String(r.date || "").slice(0, 7)];
+    const day = entryDay(r), m = byKey[day.slice(0, 7)];
     if (!m) continue;
-    if (r.amount >= 0) m.gains += r.amount; else m.debits += -r.amount;
+    const d = m.days[day] = m.days[day] || { gains: 0, debits: 0, n: 0 };
+    d.n++;
+    if (r.amount >= 0) { m.gains += r.amount; d.gains += r.amount; } else { m.debits += -r.amount; d.debits += -r.amount; }
   }
   const totalGains = months.reduce((s, m) => s + m.gains, 0);
   const totalDebits = months.reduce((s, m) => s + m.debits, 0);
@@ -3756,6 +3765,12 @@ function renderMonthChart(months) {
   const net = a.gains - a.debits;
   $("monthReadout").innerHTML = `<strong>${escapeHtml(formatMonth(a.key, true))}</strong> : gains ${a.gains} $ · dépenses ${a.debits} $ · net ${formatMoney(net)}`;
   $("homeMonthReadout").innerHTML = $("monthReadout").innerHTML;
+  const days = Object.entries(a.days).sort((x, y) => y[0].localeCompare(x[0]));
+  $("dayTitle").textContent = `Gains par jour, ${formatMonth(a.key, true)}`;
+  $("dayTable").innerHTML = days.length ? `<table class="miniTable"><tbody>
+    <tr><td class="muted">Jour</td><td class="muted">Gains</td><td class="muted">Dépenses</td></tr>
+    ${days.map(([day, d]) => `<tr><td>${escapeHtml(formatDateFr(day))}</td><td>${d.gains} $</td><td>${d.debits} $</td></tr>`).join("")}
+  </tbody></table>` : `<div class="emptyMsg">Rien n'a été ajouté ni mis à jour ce mois-là.</div>`;
   $("monthTable").innerHTML = `<table class="miniTable"><tbody>
     <tr><td class="muted">Mois</td><td class="muted">Gains</td><td class="muted">Dépenses</td></tr>
     ${months.slice().reverse().map(m => `<tr><td>${escapeHtml(formatMonth(m.key, true))}</td><td>${m.gains} $</td><td>${m.debits} $</td></tr>`).join("")}
@@ -3774,7 +3789,7 @@ function renderMatieres(school) {
       avg: list.reduce((s, r) => s + r.pct, 0) / list.length,
       classAvg: withClass.length ? withClass.reduce((s, r) => s + r.classPct, 0) / withClass.length : null
     };
-  }).sort((a, b) => compareMatieres(a.subject, b.subject));
+  }).sort((a, b) => b.avg - a.avg || compareMatieres(a.subject, b.subject));
 
   if (rows.length === 0) {
     $("matiereBars").innerHTML = `<div class="emptyMsg">Aucune note d'École pour ${escapeHtml(ACTIVE_CHILD)} pour l'instant.</div>`;
