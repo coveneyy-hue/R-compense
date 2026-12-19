@@ -200,6 +200,14 @@
     #rulesInfoBtn { align-self:flex-start; }
 
     /* Règles */
+    #dupModal { display:none; position:fixed; inset:0; z-index:75; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.65); }
+    #dupModal.open { display:flex; }
+    #dupBox { width:100%; max-width:480px; max-height:90%; overflow-y:auto; padding:22px; border-radius:18px; background:var(--card); }
+    #dupBox h2 { margin:0 0 14px; font-size:20px; }
+    .dupCard { display:flex; flex-direction:column; gap:3px; margin-top:4px; margin-bottom:12px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; font-size:14px; overflow-wrap:anywhere; }
+    .dupCard strong { font-size:15px; }
+    #dupOld { border-color:var(--warn); }
+    .dupBtns { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-top:18px; }
     #rulesModal { display:none; position:fixed; inset:0; z-index:70; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.55); }
     #rulesModal.open { display:flex; }
     #rulesModalBox { width:100%; max-width:440px; max-height:90%; overflow-y:auto; padding:18px; border-radius:16px; background:var(--card); }
@@ -818,6 +826,20 @@
         <button id="impBackBtn" class="secondaryBtn" type="button" hidden>Retour au texte</button>
         <span id="impProgress" class="muted" role="status"></span>
         <button id="impNextBtn" class="primaryBtn" type="button">Analyser</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dupModal" role="alertdialog" aria-modal="true" aria-labelledby="dupTitle" aria-describedby="dupOld">
+    <div id="dupBox">
+      <h2 id="dupTitle"></h2>
+      <div class="muted">Déjà dans l'application</div>
+      <div id="dupOld" class="dupCard"></div>
+      <div class="muted">Ta saisie</div>
+      <div id="dupNew" class="dupCard"></div>
+      <div class="dupBtns">
+        <button id="dupNo" class="primaryBtn" type="button">Ne pas ajouter</button>
+        <button id="dupYes" class="secondaryBtn" type="button">Ajouter quand même</button>
       </div>
     </div>
   </div>
@@ -1505,7 +1527,8 @@ function openRulesModal() {
 }
 function closeRulesModal() { if (isRulesOpen()) history.back(); }
 function handleBackGesture() {
-  if (isRulesOpen()) $("rulesModal").classList.remove("open");
+  if (isDupOpen()) hideDuplicate();
+  else if (isRulesOpen()) $("rulesModal").classList.remove("open");
   else if (isImportOpen()) $("importModal").classList.remove("open");
   else if (isSheetOpen()) hideSheet();
   else if (CURRENT_TAB !== "home") {
@@ -1925,35 +1948,11 @@ async function saveOrUpdate() {
   }
 
   if (isEcole) {
-    const baseDate = new Date(dateVal + "T00:00:00");
-    const ONE_MONTH_MS = 31 * 24 * 60 * 60 * 1000;
-    const allTx = await dbGetAll(STORE_TX);
-    const dup = allTx
-      .filter(r => r && r.child === ACTIVE_CHILD)
-      .filter(r => (r.category || "").toLowerCase().trim() === "école")
-      .filter(r => !(EDIT_MODE && EDIT_ID !== null && r.id === EDIT_ID))
-      .find(r =>
-        Number.isFinite(r.note) && Number.isFinite(r.moyenne) &&
-        Math.abs(r.note - note) < 1e-9 &&
-        Math.abs(r.moyenne - moyenne) < 1e-9 &&
-        Math.abs((Number(r.denominator) || 100) - denominator) < 1e-9 &&
-        (r.matiere || "") === matiere &&
-        Math.abs(new Date(r.date + "T00:00:00") - baseDate) <= ONE_MONTH_MS
-      );
-    if (dup) {
-      const msg =
-        `Doublon potentiel détecté !\n\n` +
-        `Pour ${ACTIVE_CHILD}, une entrée École identique existe déjà :\n` +
-        `• Matière : ${dup.matiere || "(non définie)"}\n` +
-        `• Note : ${dup.note}/${Number(dup.denominator) || 100}  •  Moyenne : ${dup.moyenne}/${Number(dup.denominator) || 100}\n` +
-        `• Date existante : ${dup.date}\n` +
-        `• Description existante : "${(dup.desc || "").slice(0, 100)}"\n\n` +
-        `Nouvelle description : "${desc.slice(0, 100)}"\n\n` +
-        `Voulez-vous tout de même continuer ?`;
-      if (!window.confirm(msg)) {
-        setSaveMsg("", "");
-        return setStatus("Enregistrement annulé.");
-      }
+    const entry = { id: EDIT_MODE ? EDIT_ID : null, child: ACTIVE_CHILD, date: dateVal, desc, note, moyenne, denominator, matiere, amount: amt };
+    const dup = findDuplicateNote(entry, await dbGetAll(STORE_TX));
+    if (dup && !(await askDuplicate(entry, dup))) {
+      setSaveMsg("", "");
+      return setStatus(entry.id === null ? "Note non ajoutée." : "Modification non enregistrée.");
     }
   }
 
@@ -2005,6 +2004,62 @@ async function saveOrUpdate() {
     closeSheet();
     toast(`Ajouté pour ${ACTIVE_CHILD} : ${formatMoney(amt)}`, () => undoAdd(newId));
   }
+}
+
+/* ========================= Alerte de doublon à la saisie ========================= */
+let DUP_RESOLVE = null, DUP_CHOICE = false, SAVING_ENTRY = false;
+function isDupOpen() { return $("dupModal").classList.contains("open"); }
+/** Note École déjà présente : titre semblable et même note, ou mêmes note et moyenne, à 31 jours ou moins. */
+function findDuplicateNote(entry, records) {
+  const others = records.filter(r => r && r.id !== entry.id && r.child === entry.child && (r.category || "").toLowerCase().trim() === "école");
+  const found = matchImportRows([{ date: entry.date, desc: entry.desc, note: String(entry.note), denominator: entry.denominator }], others, entry.child, entry.matiere)[0];
+  if (found.level === "same") return { rec: found.match, sameTitle: true };
+  const days = (r) => Math.abs(new Date(`${r.date}T12:00:00`) - new Date(`${entry.date}T12:00:00`)) / 86400000;
+  const rec = others.find(r =>
+    Number.isFinite(r.note) && Number.isFinite(r.moyenne) &&
+    Math.abs(r.note - entry.note) < 1e-9 && Math.abs(r.moyenne - entry.moyenne) < 1e-9 &&
+    Math.abs((Number(r.denominator) || 100) - entry.denominator) < 1e-9 &&
+    (r.matiere || "") === entry.matiere && days(r) <= 31);
+  return rec ? { rec, sameTitle: false } : null;
+}
+/** Affiche la note existante à côté de la nouvelle. Renvoie true seulement si « quand même » est choisi. */
+function askDuplicate(entry, dup) {
+  const line = (r) => {
+    const den = Number(r.denominator) || 100;
+    const of = (v) => Number.isFinite(v) ? `${v.toLocaleString("fr-CA")}${den === 100 ? " %" : `/${den}`}` : "aucune";
+    return `<strong>${escapeHtml(r.desc || "Sans description")}</strong><span>${escapeHtml([r.matiere, formatDateFr(r.date)].filter(Boolean).join(" · "))}</span><span>Note ${of(r.note)} · classe ${of(r.moyenne)} · ${formatMoney(r.amount)}</span>`;
+  };
+  const edit = entry.id !== null;
+  $("dupTitle").textContent = dup.sameTitle ? "Cette note semble déjà saisie" : "Même note et même moyenne qu'une autre";
+  $("dupOld").innerHTML = line(dup.rec);
+  $("dupNew").innerHTML = line(entry);
+  $("dupNo").textContent = edit ? "Ne pas enregistrer" : "Ne pas ajouter";
+  $("dupYes").textContent = edit ? "Enregistrer quand même" : "Ajouter quand même";
+  DUP_CHOICE = false;
+  $("dupModal").classList.add("open");
+  history.pushState({ rc: "dup" }, "");
+  $("dupNo").focus();
+  return new Promise(resolve => { DUP_RESOLVE = resolve; });
+}
+function answerDuplicate(yes) { if (isDupOpen()) { DUP_CHOICE = yes; history.back(); } }
+/** Appelée par le retour arrière : boutons, Échap et geste retour passent tous ici. */
+function hideDuplicate() {
+  $("dupModal").classList.remove("open");
+  const resolve = DUP_RESOLVE;
+  DUP_RESOLVE = null;
+  $("saveDiskBtn").focus();
+  if (resolve) resolve(DUP_CHOICE);
+}
+/** Un double toucher sur « Ajouter » ne doit pas enregistrer deux fois. */
+async function saveEntryOnce() {
+  if (SAVING_ENTRY || !isSheetOpen()) return;
+  SAVING_ENTRY = true;
+  try { await saveOrUpdate(); } finally { SAVING_ENTRY = false; }
+}
+function trapDupFocus(e) {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  (document.activeElement === $("dupNo") ? $("dupYes") : $("dupNo")).focus();
 }
 
 /* ========================= Import de plusieurs notes (PC) =========================
@@ -3725,7 +3780,10 @@ async function init() {
   $("addBtn").addEventListener("click", () => openEntry());
   $("sheetCloseBtn").addEventListener("click", closeSheet);
   $("sheetBackdrop").addEventListener("click", closeSheet);
-  $("saveDiskBtn").addEventListener("click", saveOrUpdate);
+  $("saveDiskBtn").addEventListener("click", saveEntryOnce);
+  $("dupNo").addEventListener("click", () => answerDuplicate(false));
+  $("dupYes").addEventListener("click", () => answerDuplicate(true));
+  $("dupModal").addEventListener("keydown", trapDupFocus);
   $("deleteEntryBtn").addEventListener("click", () => { if (EDIT_ID !== null) deleteRecord(EDIT_ID); });
   $("recogChips").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-recog]");
@@ -3745,8 +3803,8 @@ async function init() {
   $("denominatorInput").addEventListener("input", calculateSchoolAmount);
   $("nb100Minus").addEventListener("click", () => { setNb100(NB100 - 1); calculateSchoolAmount(); });
   $("nb100Plus").addEventListener("click", () => { setNb100(NB100 + 1); calculateSchoolAmount(); });
-  $("amtInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveOrUpdate(); });
-  $("descInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveOrUpdate(); });
+  $("amtInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveEntryOnce(); } });
+  $("descInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveEntryOnce(); } });
 
   // Règles
   $("rulesInfoBtn").addEventListener("click", openRulesModal);
@@ -3791,7 +3849,7 @@ async function init() {
   // PC : raccourcis clavier et passage du tableau aux cartes selon la largeur
   WIDE.addEventListener("change", renderTable);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (isRulesOpen()) closeRulesModal(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
+    if (e.key === "Escape") { if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || isSheetOpen() || isRulesOpen() || isImportOpen() || e.target.closest("input,select,textarea")) return;
     if (e.key.toLowerCase() === "n") { e.preventDefault(); openEntry(); }
   });
