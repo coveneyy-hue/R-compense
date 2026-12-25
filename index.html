@@ -200,6 +200,14 @@
     #rulesInfoBtn { align-self:flex-start; }
 
     /* Règles */
+    #avDelModal { display:none; position:fixed; inset:0; z-index:75; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.75); }
+    #avDelModal.open { display:flex; }
+    #avDelBox { width:100%; max-width:480px; max-height:90vh; overflow:auto; padding:20px; border-radius:20px; background:var(--card); border:2px solid var(--debit); }
+    #avDelBox h2 { margin:0 0 14px; font-size:20px; color:var(--debit); }
+    #avDelBox ul { margin:0 0 14px; padding-left:20px; font-size:14px; line-height:1.5; }
+    #avDelBox label { display:flex; align-items:center; gap:10px; min-height:44px; font-size:14px; font-weight:600; cursor:pointer; }
+    #avDelBox input { width:22px; height:22px; min-height:0; flex:none; accent-color:var(--debit); }
+    #avDelYes:disabled { opacity:.4; cursor:not-allowed; }
     #dupModal { display:none; position:fixed; inset:0; z-index:75; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.65); }
     #dupModal.open { display:flex; }
     #dupBox { width:100%; max-width:480px; max-height:90%; overflow-y:auto; padding:22px; border-radius:18px; background:var(--card); }
@@ -977,6 +985,25 @@
     </div>
   </div>
 
+  <div id="avDelModal" role="alertdialog" aria-modal="true" aria-labelledby="avDelTitle" aria-describedby="avDelInfo">
+    <div id="avDelBox">
+      <h2 id="avDelTitle"></h2>
+      <div id="avDelInfo">
+        <div id="avDelList"></div>
+        <ul>
+          <li>Les transactions liées restent dans l'historique et dans le solde de l'enfant.</li>
+          <li>Le suivi du montant utilisé et restant sera perdu.</li>
+          <li>La suppression est définitive, aussi sur les autres appareils synchronisés.</li>
+        </ul>
+      </div>
+      <label><input id="avDelCheck" type="checkbox" /> Je comprends et je veux supprimer quand même</label>
+      <div class="dupBtns">
+        <button id="avDelNo" class="primaryBtn" type="button">Annuler</button>
+        <button id="avDelYes" class="dangerBtn" type="button" disabled>Supprimer définitivement</button>
+      </div>
+    </div>
+  </div>
+
   <div id="rulesModal" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
     <div id="rulesModalBox">
       <div id="rulesContent"></div>
@@ -1660,7 +1687,8 @@ function openRulesModal() {
 }
 function closeRulesModal() { if (isRulesOpen()) history.back(); }
 function handleBackGesture() {
-  if (isDupOpen()) hideDuplicate();
+  if (isAvDelOpen()) hideAvDel();
+  else if (isDupOpen()) hideDuplicate();
   else if (isRulesOpen()) $("rulesModal").classList.remove("open");
   else if (isReportOpen()) hideReport();
   else if (isImportOpen()) hideImport();
@@ -3384,14 +3412,51 @@ async function addAvance() {
   setStatus(`Avance « ${desc} » créée`);
 }
 
+/* Avertissement avant de supprimer une avance qui a déjà des transactions liées. */
+let AVDEL_RESOLVE = null, AVDEL_CHOICE = false;
+function isAvDelOpen() { return $("avDelModal").classList.contains("open"); }
+/** used : [{ avance, rows }]. Renvoie true seulement si la case est cochée et la suppression confirmée. */
+function askDeleteUsedAvances(used, total) {
+  $("avDelTitle").textContent = total === 1 ? "⚠ Cette avance est déjà utilisée" : `⚠ ${used.length} des ${total} avances à supprimer ${used.length === 1 ? "est déjà utilisée" : "sont déjà utilisées"}`;
+  $("avDelList").innerHTML = used.map(({ avance, rows }) => {
+    const spent = rows.reduce((s, t) => s + (t.amount || 0), 0);
+    return `<div class="dupCard"><strong>${escapeHtml(avance.desc)}</strong><span>${escapeHtml(avance.child)} · ${rows.length} transaction${rows.length > 1 ? "s" : ""} liée${rows.length > 1 ? "s" : ""}</span><span>Utilisé ${spent} $ sur ${avance.initialAmount} $</span></div>`;
+  }).join("");
+  $("avDelCheck").checked = false;
+  $("avDelYes").disabled = true;
+  AVDEL_CHOICE = false;
+  $("avDelModal").classList.add("open");
+  history.pushState({ rc: "avdel" }, "");
+  $("avDelNo").focus();
+  return new Promise(resolve => { AVDEL_RESOLVE = resolve; });
+}
+function answerAvDel(yes) { if (isAvDelOpen()) { AVDEL_CHOICE = yes && $("avDelCheck").checked; history.back(); } }
+/** Appelée par le retour arrière : boutons, Échap et geste retour passent tous ici. */
+function hideAvDel() {
+  $("avDelModal").classList.remove("open");
+  const resolve = AVDEL_RESOLVE;
+  AVDEL_RESOLVE = null;
+  if (resolve) resolve(AVDEL_CHOICE);
+}
+function trapAvDelFocus(e) {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  const items = [$("avDelCheck"), $("avDelNo"), $("avDelYes")].filter(el => !el.disabled);
+  const i = items.indexOf(document.activeElement);
+  items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+}
+/** Simple question si aucune avance n'est utilisée, avertissement complet sinon. */
+async function confirmDeleteAvances(avances, question) {
+  const allTx = await dbGetAll(STORE_TX);
+  const used = avances.map(avance => ({ avance, rows: allTx.filter(t => t.avanceId === avance.id) })).filter(u => u.rows.length > 0);
+  return used.length ? askDeleteUsedAvances(used, avances.length) : confirm(question);
+}
+
 async function deleteAvance(id) {
+  if (isAvDelOpen()) return;
   const avance = await dbGet(STORE_AVANCES, id);
   if (!avance) return;
-  const linked = (await dbGetAll(STORE_TX)).filter(t => t.avanceId === id).length;
-  const note = linked === 0 ? "" : linked === 1
-    ? "\n\nSa transaction liée reste dans l'historique et dans le solde."
-    : `\n\nSes ${linked} transactions liées restent dans l'historique et dans le solde.`;
-  if (!confirm(`Supprimer l'avance « ${avance.desc} » (${avance.initialAmount} $) ?${note}`)) return;
+  if (!await confirmDeleteAvances([avance], `Supprimer l'avance « ${avance.desc} » (${avance.initialAmount} $) ?`)) return;
   await dbDelete(STORE_AVANCES, id);
   await refreshData();
   setStatus("Avance supprimée");
@@ -3409,7 +3474,7 @@ async function deleteArchivedAvances() {
   const avances = (await dbGetAll(STORE_AVANCES)).filter(a => a.child === ACTIVE_CHILD);
   const archived = avances.filter(a => a.closed);
   if (archived.length === 0) return setStatus("Aucune avance archivée à supprimer.");
-  if (!confirm(`Supprimer ${archived.length} avance(s) archivée(s) ? Les transactions liées ne seront pas supprimées.`)) return;
+  if (isAvDelOpen() || !await confirmDeleteAvances(archived, `Supprimer ${archived.length} avance(s) archivée(s) ?`)) return;
   for (const a of archived) await dbDelete(STORE_AVANCES, a.id);
   await refreshData();
   setStatus(`${archived.length} avance(s) archivée(s) supprimée(s)`);
@@ -4480,6 +4545,10 @@ async function init() {
   $("sheetCloseBtn").addEventListener("click", closeSheet);
   $("sheetBackdrop").addEventListener("click", closeSheet);
   $("saveDiskBtn").addEventListener("click", saveEntryOnce);
+  $("avDelNo").addEventListener("click", () => answerAvDel(false));
+  $("avDelYes").addEventListener("click", () => answerAvDel(true));
+  $("avDelCheck").addEventListener("change", () => { $("avDelYes").disabled = !$("avDelCheck").checked; });
+  $("avDelModal").addEventListener("keydown", trapAvDelFocus);
   $("dupNo").addEventListener("click", () => answerDuplicate(false));
   $("dupYes").addEventListener("click", () => answerDuplicate(true));
   $("dupModal").addEventListener("keydown", trapDupFocus);
@@ -4554,8 +4623,8 @@ async function init() {
   // PC : raccourcis clavier et passage du tableau aux cartes selon la largeur
   WIDE.addEventListener("change", renderTable);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isReportOpen()) closeReport(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || isSheetOpen() || isRulesOpen() || isImportOpen() || isReportOpen() || e.target.closest("input,select,textarea")) return;
+    if (e.key === "Escape") { if (isAvDelOpen()) answerAvDel(false); else if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isReportOpen()) closeReport(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || isAvDelOpen() || isSheetOpen() || isRulesOpen() || isImportOpen() || isReportOpen() || e.target.closest("input,select,textarea")) return;
     if (e.key.toLowerCase() === "n") { e.preventDefault(); openEntry(); }
   });
 
