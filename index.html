@@ -417,6 +417,10 @@
         <h2>À rembourser</h2>
         <div id="homeAchats" class="stack"></div>
       </div>
+      <div id="homeAvancesWrap" class="stack">
+        <h2>Avances disponibles</h2>
+        <div id="homeAvances" class="stack"></div>
+      </div>
       <div id="homeSide" class="wideOnly">
         <div class="card">
           <h2 class="chartTitle">Gains et dépenses par mois</h2>
@@ -3682,6 +3686,17 @@ async function renderAvances() {
         <button class="dangerBtn" type="button" onclick="deleteAvance(${avance.id})">Supprimer</button>
       </div>
     </div>`).join("");
+
+  const openViews = views.filter(v => v.open);
+  // Toujours visible : sans avance disponible, l'Accueil indique 0 $.
+  $("homeAvances").innerHTML = openViews.length === 0
+    ? `<button class="txCard" type="button" onclick="goTab('achats')"><span class="txDesc">Aucune avance disponible</span><span>0 $</span></button>`
+    : openViews.map(({ avance, solde, pct }) => `
+    <button class="txCard" style="display:block;" type="button" onclick="goTab('achats')">
+      <span class="rowBetween" style="font-size:14px;"><span class="txDesc">${escapeHtml(avance.desc)}</span><span>${solde} $ disponibles</span></span>
+      <span class="muted" style="display:block;">Utilisé ${avance.initialAmount - solde} $ sur ${avance.initialAmount} $</span>
+      <span class="progress" style="display:block;margin-top:8px;height:6px;"><span style="display:block;height:100%;width:${pct}%;background:var(--accent);border-radius:3px;"></span></span>
+    </button>`).join("");
 }
 
 async function useAvance(id) {
