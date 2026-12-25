@@ -200,6 +200,16 @@
     #rulesInfoBtn { align-self:flex-start; }
 
     /* Règles */
+    #menModal { display:none; position:fixed; inset:0; z-index:70; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.65); }
+    #menModal.open { display:flex; }
+    #menBox { width:100%; max-width:560px; max-height:90%; display:flex; flex-direction:column; padding:20px; border-radius:18px; background:var(--card); }
+    #menBox h2 { margin:0 0 6px; font-size:20px; }
+    #menRows { flex:1; min-height:0; overflow-y:auto; margin-top:10px; }
+    .menRow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
+    .menRow s { opacity:.65; }
+    #menSummary { margin-top:10px; font-size:15px; font-weight:700; color:var(--gain); }
+    .paidUntil { font-size:14px; font-weight:600; color:var(--gain); margin-top:4px; }
+    #menField[hidden] { display:none; }
     #avDelModal { display:none; position:fixed; inset:0; z-index:75; align-items:center; justify-content:center; padding:16px; background:rgba(15,8,35,.75); }
     #avDelModal.open { display:flex; }
     #avDelBox { width:100%; max-width:480px; max-height:90vh; overflow:auto; padding:20px; border-radius:20px; background:var(--card); border:2px solid var(--debit); }
@@ -865,6 +875,11 @@
         <select id="achatSelect"><option value="">Choisir un achat</option></select>
         <div id="achatErr" class="field-error"></div>
         <div id="achatHint" class="hint"></div>
+        <div id="menField" style="margin-top:12px;" hidden>
+          <label for="menSelect">Mensualité payée</label>
+          <select id="menSelect"></select>
+          <div id="menHint" class="hint"></div>
+        </div>
       </div>
 
       <div id="avanceField" hidden>
@@ -981,6 +996,19 @@
       <div class="dupBtns">
         <button id="dupNo" class="primaryBtn" type="button">Ne pas ajouter</button>
         <button id="dupYes" class="secondaryBtn" type="button">Ajouter quand même</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="menModal" role="dialog" aria-modal="true" aria-labelledby="menTitle">
+    <div id="menBox">
+      <h2 id="menTitle"></h2>
+      <div class="muted">Vérifie la mensualité payée par chaque paiement. Une description barrée sera vidée : la mensualité la remplace.</div>
+      <div id="menRows"></div>
+      <div id="menSummary" role="status"></div>
+      <div class="dupBtns">
+        <button id="menSave" class="primaryBtn" type="button">Enregistrer</button>
+        <button id="menCancel" class="secondaryBtn" type="button">Annuler</button>
       </div>
     </div>
   </div>
@@ -1687,7 +1715,8 @@ function openRulesModal() {
 }
 function closeRulesModal() { if (isRulesOpen()) history.back(); }
 function handleBackGesture() {
-  if (isAvDelOpen()) hideAvDel();
+  if (isMenOpen()) hideMensualites();
+  else if (isAvDelOpen()) hideAvDel();
   else if (isDupOpen()) hideDuplicate();
   else if (isRulesOpen()) $("rulesModal").classList.remove("open");
   else if (isReportOpen()) hideReport();
@@ -1722,7 +1751,7 @@ async function openEntry(preset) {
 // un champ masqué ne doit jamais rattacher une transaction à un achat à l'insu de l'utilisateur.
 async function setCategory(cat) {
   $("catSelect").value = cat;
-  if (!isPaiementCat(cat)) { $("achatSelect").value = ""; $("achatHint").textContent = ""; }
+  if (!isPaiementCat(cat)) { $("achatSelect").value = ""; $("achatHint").textContent = ""; fillMensualite(null); }
   if (!isAvanceCat(cat)) { $("avanceSelect").value = ""; $("avanceHint").textContent = ""; }
   await toggleSchoolFields();
 }
@@ -1816,12 +1845,6 @@ async function toggleSchoolFields(options) {
   const isDebit = isDebitCat(cat);
   $("amtHint").hidden = !isDebit;
 
-  // Paiement : description par défaut = année et mois de la date choisie (AAAAMM).
-  if (isPaiement && !options?.keepAmount) refreshPaymentDesc();
-  if (!isPaiement && PAY_AUTO_DESC && $("descInput").value.trim() === PAY_AUTO_DESC) {
-    $("descInput").value = "";
-    PAY_AUTO_DESC = null;
-  }
 
   if (isSchoolLike && !options?.keepAmount) calculateSchoolAmount();
 
@@ -1964,23 +1987,9 @@ function setActiveChild(childName) {
   renderStats();
 }
 
-let PAY_AUTO_DESC = null;  // description AAAAMM préremplie pour un paiement
-/** Remplace la description par AAAAMM tant qu'elle est vide ou encore celle préremplie. */
-function refreshPaymentDesc() {
-  if (!isPaiementCat($("catSelect").value)) return;
-  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec($("dateInput").value || "");
-  if (!m) return;
-  const current = $("descInput").value.trim();
-  if (!current || current === PAY_AUTO_DESC) {
-    PAY_AUTO_DESC = m[1] + m[2];
-    $("descInput").value = PAY_AUTO_DESC;
-  }
-}
-
 function resetEntryForm() {
   RECOG_TYPE = null;
   RECOG_AUTO_DESC = null;
-  PAY_AUTO_DESC = null;
   if ($("recogMatiere").options.length) $("recogMatiere").value = "";
   $("dateInput").value = "";
   $("catSelect").value = getDefaultCategory();
@@ -2143,6 +2152,7 @@ async function saveOrUpdate() {
     nb100: isBulletin ? NB100 : null,
     achatId: achatId,
     avanceId: avanceId,
+    ...(isPaiement && achatId && $("menSelect").value ? { mensualite: $("menSelect").value } : {}),
     createdAt: Date.now(),
     updatedAt: null
   };
@@ -2151,6 +2161,7 @@ async function saveOrUpdate() {
     record.id = EDIT_ID;
     const existing = await dbGet(STORE_TX, EDIT_ID);
     if (existing) record.createdAt = normalizeTimestamp(existing.createdAt, defaultCreatedAtNoon());
+    if (existing?.descAvant) record.descAvant = existing.descAvant;
     record.updatedAt = Date.now();
     await dbPut(STORE_TX, record);
     await logAction("UPDATE", amt, `Modif: ${ACTIVE_CHILD} | ${cat}${matiere ? " | " + matiere : ""} | ${desc}`, null,
@@ -2749,7 +2760,7 @@ const REPORT_KINDS = { add: ["Ajoutée", "#0f6b4f"], update: ["Mise à jour", "#
 /** Changements de montant d'une transaction, du plus ancien au plus récent : { ts, from, to }. « from » est null s'il est inconnu.
     Depuis la version 22, le journal garde le numéro de la transaction et l'ancien montant. Avant, on les retrouve par le titre et l'heure. */
 function amountChanges(r) {
-  const text = [r.child, r.category, r.matiere, r.desc].filter(Boolean).join(" | ");
+  const text = [r.child, r.category, r.matiere, r.descAvant || r.desc].filter(Boolean).join(" | ");
   const strip = (l) => String(l.details).replace(/^(Ajout|Modif)( \(import\))?: /, "");
   const exact = REPORT_LOG.filter(l => l.action === "UPDATE" && l.txId === r.id);
   const created = normalizeTimestamp(r.createdAt, 0), updated = normalizeTimestamp(r.updatedAt, 0);
@@ -2867,7 +2878,7 @@ function reportHTML(kids, scope) {
   const score = (x) => x.text.split(" (").map(t => e(t.replace(")", "")).replace(/\s/g, "&nbsp;")).join("<br>");
   const num = "text-align:right;white-space:nowrap;";
   const money = (n) => `<span style="color:${n < 0 ? "#b42318" : n ? "#0f6b4f" : "#5e5678"};font-weight:bold;white-space:nowrap;">${reportMoney(n)}</span>`;
-  const title = (l) => { const t = e(l.r.desc || l.r.category); return l.r.kind === "delete" ? `<s>${t}</s>` : t; };
+  const title = (l) => { const t = e(txTitle(l.r)); return l.r.kind === "delete" ? `<s>${t}</s>` : t; };
   const kind = (l) => `<b style="color:${REPORT_KINDS[l.r.kind][1]};">${REPORT_KINDS[l.r.kind][0]}</b>`;
   const table = (head, rows) => `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 14px;"><tr>${head}</tr>${rows}</table>`;
   const section = (k) => {
@@ -2885,7 +2896,7 @@ function reportHTML(kids, scope) {
   return `<div style="max-width:860px;margin:0 auto;font-family:Arial,sans-serif;font-size:14px;color:#1e0f46;"><h1 style="font-size:22px;margin:0;">Rapport R-compense</h1><p style="margin:4px 0 0;color:#5e5678;">${e(scope)}<br>Groupe = moyenne du groupe</p>${kids.map(section).join("")}</div>`;
 }
 function reportPlain(kids, scope) {
-  const line = (l) => `- ${REPORT_KINDS[l.r.kind][0]}${l.r.date ? ` | ${formatDateFr(l.r.date)}` : ""} | ${l.subject} | ${l.r.desc || l.r.category}${l.extra ? ` (${l.extra})` : ""}${l.r.change ? ` | ${l.r.change}` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${reportMoney(l.r.amount)}`;
+  const line = (l) => `- ${REPORT_KINDS[l.r.kind][0]}${l.r.date ? ` | ${formatDateFr(l.r.date)}` : ""} | ${l.subject} | ${txTitle(l.r)}${l.extra ? ` (${l.extra})` : ""}${l.r.change ? ` | ${l.r.change}` : ""}${l.graded ? ` | note ${l.note ? l.note.text : "aucune"} | groupe ${l.avg ? l.avg.text : "non saisie"}${l.diffText ? ` | écart ${l.diffText}` : ""}` : ""} | ${reportMoney(l.r.amount)}`;
   return `Rapport R-compense\n${scope}\n\n${kids.map(k => [
     k.child.toUpperCase(),
     ...(k.results.length ? k.results.map(line) : ["Aucune note ajoutée, mise à jour ou supprimée."]),
@@ -3023,6 +3034,7 @@ async function refreshData() {
   await backfillMissingCreatedAt();
   const fallback = defaultCreatedAtNoon();
   REPORT_LOG = await dbGetAll(STORE_LOG); // avant les transactions : les gains par jour en dépendent
+  ACHAT_NAMES = new Map((await dbGetAll(STORE_ACHATS)).map(a => [a.id, a.desc]));
   ALL_DATA = (await dbGetAll(STORE_TX)).map(r => ({
     ...r,
     amount: Math.round(Number(r.amount || 0)),
@@ -3047,7 +3059,7 @@ async function deleteRecord(id) {
   const rec = await dbGet(STORE_TX, id);
   if (!rec) return;
   await dbDelete(STORE_TX, id);
-  await logAction("DELETE", rec.amount, `Suppression: ${rec.child} | ${rec.category}${rec.matiere ? " | " + rec.matiere : ""} | ${rec.desc}`, rec);
+  await logAction("DELETE", rec.amount, `Suppression: ${rec.child} | ${rec.category}${rec.matiere ? " | " + rec.matiere : ""} | ${rec.mensualite ? txTitle(rec) : rec.desc}`, rec);
   // Si cette transaction était en modification, enregistrer la recréerait.
   if (EDIT_MODE && EDIT_ID === id) closeSheet();
   await refreshData();
@@ -3102,6 +3114,10 @@ async function editRecord(id) {
       $("achatSelect").value = rec.achatId;
     }
   }
+  if (rec.achatId && isPaiementCat(rec.category)) {
+    const achat = await dbGet(STORE_ACHATS, rec.achatId);
+    if (achat) fillMensualite(achat, (await dbGetAll(STORE_TX)).filter(t => t.achatId === rec.achatId && t.id !== id), rec.mensualite || null);
+  }
   // Restore avanceId
   if (rec.avanceId) {
     $("avanceSelect").value = rec.avanceId;
@@ -3127,7 +3143,7 @@ function formatMoney(n) { return `${n >= 0 ? "+" : "−"}${Math.abs(n)} $`; }
 function txCardHTML(row) {
   const meta = [row.category, row.recogType, formatDateFr(row.date), row.matiere].filter(Boolean).join(" · ");
   return `<button class="txCard" type="button" onclick="editRecord(${row.id})">
-    <span class="txText"><span class="txDesc">${escapeHtml(row.desc || row.category)}</span><span class="txMeta">${escapeHtml(meta)}</span></span>
+    <span class="txText"><span class="txDesc">${escapeHtml(txTitle(row))}</span><span class="txMeta">${escapeHtml(meta)}</span></span>
     <span class="amt ${row.amount >= 0 ? "pos" : "neg"}">${formatMoney(row.amount)}</span>
   </button>`;
 }
@@ -3144,7 +3160,7 @@ function txTableHTML(rows) {
     ${stamp(r.createdAt)}
     <td class="nowrap">${escapeHtml(formatDateFr(r.date))}</td>
     ${stamp(r.updatedAt)}
-    <td><button class="rowBtn" type="button">${escapeHtml(r.desc || r.category)}</button></td>
+    <td><button class="rowBtn" type="button">${escapeHtml(txTitle(r))}</button></td>
     <td>${escapeHtml([r.category, r.recogType].filter(Boolean).join(" · "))}</td>
     <td>${escapeHtml(r.matiere || "")}</td>
     <td class="num">${score(r.note, r)}</td>
@@ -3172,7 +3188,7 @@ function applyFilters(data) {
   if (FILTER.cats.length > 0) arr = arr.filter(r => FILTER.cats.includes(r.category));
   if (FILTER.desc) {
     const s = FILTER.desc.toLowerCase();
-    arr = arr.filter(r => String(r.desc || "").toLowerCase().includes(s));
+    arr = arr.filter(r => `${r.desc || ""} ${r.mensualite ? txTitle(r) : ""}`.toLowerCase().includes(s));
   }
   const createdFromTs = dateTimeLocalToTs(FILTER.createdFrom);
   const createdToTs = dateTimeLocalToTs(FILTER.createdTo);
@@ -3246,6 +3262,137 @@ async function renderLog() {
       </div>`).join("") + (logs.length > shown.length ? `<div class="muted" style="padding-top:8px;">200 plus récentes sur ${logs.length}. L'export contient tout.</div>` : "");
 }
 
+/* ========================= Mensualités =========================
+   Chaque paiement d'un achat vise une mensualité : tx.mensualite = "AAAA-MM", ou null (paiement libre).
+   « Payé jusqu'à » est la dernière mensualité sans trou depuis la première payée. */
+const RE_MONTH = /^20\d\d-(0[1-9]|1[0-2])$/;
+let ACHAT_NAMES = new Map();
+function addMonths(key, n) {
+  const total = Number(key.slice(0, 4)) * 12 + Number(key.slice(5)) - 1 + n;
+  return `${Math.floor(total / 12)}-${String(total % 12 + 1).padStart(2, "0")}`;
+}
+function mensualiteState(months) {
+  const list = [...new Set(months.filter(m => RE_MONTH.test(m || "")))].sort();
+  if (!list.length) return { first: null, until: null, next: null, later: [] };
+  let until = list[0];
+  while (list.includes(addMonths(until, 1))) until = addMonths(until, 1);
+  return { first: list[0], until, next: addMonths(until, 1), later: list.filter(m => m > until) };
+}
+/** Le jour vient de l'échéance de l'achat (20 févr. 2028 : chaque 20 du mois); sans échéance, seulement le mois. */
+function paidUntilText(months, achat) {
+  const { until, later } = mensualiteState(months);
+  if (!until) return "";
+  const day = Number((achat.dueDate || "").slice(8));
+  const last = new Date(Number(until.slice(0, 4)), Number(until.slice(5)), 0).getDate();
+  const when = day ? `au ${formatDateFr(`${until}-${String(Math.min(day, last)).padStart(2, "0")}`)}` : `en ${formatMonth(until, true)}`;
+  return `Payé jusqu'${when}${later.length ? ` (et ${later.map(m => formatMonth(m, true)).join(", ")})` : ""}`;
+}
+/** Titre d'une transaction : un paiement sans description se nomme par son achat et sa mensualité. */
+function txTitle(r) {
+  if (!r.mensualite) return r.desc || r.category || "";
+  return `${r.desc || ACHAT_NAMES.get(r.achatId) || r.category} · mensualité ${formatMonth(r.mensualite, true)}`;
+}
+function monthOptions(achat, months, extra) {
+  const known = months.filter(m => RE_MONTH.test(m || "")), today = todayISO().slice(0, 7), due = (achat.dueDate || "").slice(0, 7);
+  const all = [...known, ...(extra || []).filter(Boolean)].sort();
+  let key = all[0] && all[0] < today ? all[0] : today;
+  key = addMonths(key, known.length ? 0 : -1);
+  const end = [due || addMonths(today, 24), today, all[all.length - 1] || ""].sort().pop();
+  const out = [];
+  for (; key <= end && out.length < 240; key = addMonths(key, 1)) out.push(key);
+  return out;
+}
+/** Liste du formulaire. « current » : mensualité du paiement modifié; undefined pour un nouveau paiement. */
+function fillMensualite(achat, payments, current) {
+  $("menField").hidden = !achat;
+  if (!achat) { $("menSelect").innerHTML = ""; $("menHint").textContent = ""; return; }
+  const months = payments.map(t => t.mensualite), { next } = mensualiteState(months), due = (achat.dueDate || "").slice(0, 7);
+  const taken = new Set(months), known = months.some(Boolean);
+  // Suggestion : la première pas encore payée; pour un premier paiement avec échéance, le mois courant.
+  const pick = current !== undefined ? current || "" : known ? next : !payments.length && due ? todayISO().slice(0, 7) : "";
+  $("menSelect").innerHTML = `<option value="">Aucune (paiement libre)</option>` + monthOptions(achat, months, [pick]).map(m =>
+    `<option value="${m}">${formatMonth(m, true)}${taken.has(m) ? " (déjà payée)" : ""}</option>`).join("");
+  $("menSelect").value = pick;
+  $("menHint").textContent = paidUntilText(months, achat);
+}
+/** Mois écrits dans une description : 202704, 2027-04, 04/2027, avril 2027, avril. year est null s'il manque. */
+function monthsInText(text) {
+  let t = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const found = new Map();
+  const take = (re, y, m) => { t = t.replace(re, (...a) => { const month = m(a), year = y(a); found.set(`${year}-${month}`, { year, month }); return " "; }); };
+  take(/\b(20\d\d)[-/. ]?(0[1-9]|1[0-2])(?:[-/. ]?(?:\d{2}|xx))?\b/g, a => Number(a[1]), a => Number(a[2]));
+  take(/\b(?:\d{1,2}[-/.])?(0?[1-9]|1[0-2])[-/.](20\d\d)\b/g, a => Number(a[2]), a => Number(a[1]));
+  take(/\b(jan|fev|mar|avr|mai|juin|juil|aou|sep|oct|nov|dec)(?:v|vier|r|rier|s|il|l|let|t|tembre|obre|embre)?\b\.?(?:\s*(20\d\d)\b)?/g, a => a[2] ? Number(a[2]) : null, a => IMPORT_MONTHS[a[1]]);
+  return [...found.values()];
+}
+/** Propose une mensualité par paiement. sure = lue dans la description (elle pourra être vidée) ou déjà enregistrée. */
+function proposeMensualites(payments) {
+  const key = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+  const rows = [...payments].sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id)
+    .map(tx => ({ tx, month: RE_MONTH.test(tx.mensualite || "") ? tx.mensualite : "", read: false }));
+  const used = new Set(rows.map(r => r.month).filter(Boolean));
+  const texts = rows.map(r => r.month ? [] : monthsInText(r.tx.desc));
+  rows.forEach((r, i) => {
+    if (texts[i].length === 1 && texts[i][0].year) { r.month = key(texts[i][0].year, texts[i][0].month); r.read = true; used.add(r.month); }
+  });
+  rows.forEach((r, i) => {
+    if (r.month || texts[i].length !== 1) return;
+    // Sans année : la première encore libre, à partir de deux mois avant le paiement.
+    let m = addMonths(r.tx.date.slice(0, 7), -2);
+    while (Number(m.slice(5)) !== texts[i][0].month || (used.has(m) && m < addMonths(r.tx.date.slice(0, 7), 36))) m = addMonths(m, 1);
+    r.month = m; r.read = true; used.add(m);
+  });
+  return rows;
+}
+let MEN = null; // { achat, rows }
+function isMenOpen() { return $("menModal").classList.contains("open"); }
+async function openMensualites(achatId) {
+  if (isMenOpen()) return;
+  const achat = await dbGet(STORE_ACHATS, achatId);
+  if (!achat) return;
+  MEN = { achat, rows: proposeMensualites((await dbGetAll(STORE_TX)).filter(t => t.achatId === achatId)) };
+  const options = monthOptions(achat, MEN.rows.map(r => r.month), MEN.rows.map(r => (r.tx.date || "").slice(0, 7)));
+  $("menTitle").textContent = `Mensualités · ${achat.desc}`;
+  $("menRows").innerHTML = MEN.rows.map((r, i) => `<div class="menRow">
+    <span>${escapeHtml(formatDateFr(r.tx.date))} · ${Math.abs(r.tx.amount)} $${r.tx.desc ? `<br>${r.read ? `<s>${escapeHtml(r.tx.desc)}</s>` : escapeHtml(r.tx.desc)}` : ""}<span class="warnText" data-warn hidden style="display:block;"></span></span>
+    <select data-men="${i}" aria-label="Mensualité du paiement du ${escapeHtml(formatDateFr(r.tx.date))}"><option value="">Aucune</option>${options.map(m => `<option value="${m}">${formatMonth(m, true)}</option>`).join("")}</select>
+  </div>`).join("");
+  MEN.rows.forEach((r, i) => { $("menRows").querySelector(`[data-men="${i}"]`).value = r.month; });
+  updateMensualites();
+  $("menModal").classList.add("open");
+  history.pushState({ rc: "men" }, "");
+  $("menSave").focus();
+}
+function updateMensualites() {
+  const months = MEN.rows.map(r => r.month);
+  [...$("menRows").children].forEach((el, i) => {
+    const text = !months[i] ? "À choisir" : months.filter(m => m === months[i]).length > 1 ? "Même mensualité qu'un autre paiement" : "";
+    const warn = el.querySelector("[data-warn]");
+    warn.textContent = text;
+    warn.style.display = text ? "block" : "none";
+  });
+  $("menSummary").textContent = paidUntilText(months, MEN.achat) || "Aucune mensualité choisie";
+}
+function closeMensualites() { if (isMenOpen()) history.back(); }
+function hideMensualites() { $("menModal").classList.remove("open"); MEN = null; }
+async function saveMensualites() {
+  if (!MEN) return;
+  const { achat, rows } = MEN, now = new Map((await dbGetAll(STORE_TX)).map(t => [t.id, t])), puts = [], notes = [];
+  for (const { tx, month, read } of rows) {
+    const t = now.get(tx.id);
+    if (!t || t.achatId !== achat.id) continue; // supprimé ou changé entre-temps par l'autre appareil
+    const clear = read && month && t.desc === tx.desc && !!t.desc;
+    if ((t.mensualite || "") === month && !clear) continue;
+    // descAvant : les anciennes entrées du journal se retrouvent par le titre. La mise à jour n'est pas datée : aucun montant ne change.
+    puts.push({ ...t, mensualite: month || null, ...(clear ? { desc: "", descAvant: t.desc } : {}) });
+    notes.push(`${t.date}${clear ? ` « ${t.desc} »` : ""} : ${month || "aucune"}`);
+  }
+  if (puts.length) await writeImport(puts, [], [{ action: "MENSUALITES", amount: 0, details: `${achat.child} | ${achat.desc} | ${notes.join(" ; ")}` }]);
+  closeMensualites();
+  await refreshData();
+  setStatus(puts.length ? `Mensualités enregistrées pour ${puts.length} paiement${puts.length > 1 ? "s" : ""}` : "Aucun changement");
+}
+
 /* ========================= Achats à tempérament ========================= */
 async function addAchat() {
   const child = ACTIVE_CHILD;
@@ -3295,7 +3442,7 @@ function linkedTxHTML(rows, sign) {
   if (rows.length === 0) return `<div class="muted" style="padding:6px 0;">Aucune transaction liée</div>`;
   return `<table class="miniTable"><tbody>${rows.map(t => `<tr>
     <td>${escapeHtml(formatDateFr(t.date))}</td>
-    <td>${escapeHtml(t.desc || t.category || "")}</td>
+    <td>${escapeHtml(t.mensualite ? [`Mensualité ${formatMonth(t.mensualite, true)}`, t.desc].filter(Boolean).join(" · ") : t.desc || t.category || "")}</td>
     <td>${sign === "abs" ? Math.abs(t.amount) : t.amount} $</td>
   </tr>`).join("")}</tbody></table>`;
 }
@@ -3316,7 +3463,8 @@ async function renderAchats() {
     const pct = Math.max(0, Math.min(100, Math.round((paid / achat.totalAmount) * 100)));
     grandTotal += achat.totalAmount;
     grandPaid += paid;
-    return { achat, txLinked, paid, solde, pct, open: solde > 0 && !achat.closed };
+    return { achat, txLinked, paid, solde, pct, open: solde > 0 && !achat.closed,
+      until: solde > 0 ? paidUntilText(txLinked.map(t => t.mensualite), achat) : "" };
   });
   const grandSolde = grandTotal - grandPaid;
   $("achatsTotals").innerHTML = totalsHTML([
@@ -3332,19 +3480,22 @@ async function renderAchats() {
 
   $("achatsList").innerHTML = views.length === 0
     ? `<div class="emptyMsg">Aucun achat enregistré</div>`
-    : views.map(({ achat, txLinked, paid, solde, pct, open }) => `
+    : views.map(({ achat, txLinked, paid, solde, pct, open, until }) => `
     <div class="itemCard ${open ? "" : "done"}">
       <div class="itemHead">
         <span class="itemTitle">${escapeHtml(achat.desc)}${achat.closed ? " (archivé)" : ""}</span>
         <span class="itemValue">${solde <= 0 ? "Remboursé" : `${solde} $`}</span>
       </div>
       <div class="muted">Payé ${paid} $ sur ${achat.totalAmount} $${achat.dueDate ? ` · échéance ${escapeHtml(formatDateFr(achat.dueDate))}` : ""}</div>
+      ${until ? `<div class="paidUntil">${escapeHtml(until)}</div>` : ""}
       ${open && isPastDue(achat.dueDate) ? `<div class="warnText">⚠ Échéance dépassée</div>` : ""}
       <div class="progress"><div style="width:${pct}%"></div></div>
       ${open ? `<button class="outlineBtn" style="margin-top:12px;" type="button" onclick="payAchat(${achat.id})">Faire un paiement</button>` : ""}
+      ${open && !until && achat.dueDate && txLinked.length ? `<button class="outlineBtn" style="margin-top:8px;" type="button" onclick="openMensualites(${achat.id})">Indiquer les mensualités payées</button>` : ""}
       <details>
         <summary style="font-size:14px;">${txLinked.length} paiement${txLinked.length !== 1 ? "s" : ""}</summary>
         ${linkedTxHTML(txLinked, "abs")}
+        ${txLinked.length ? `<button class="linkBtn" type="button" onclick="openMensualites(${achat.id})">Corriger les mensualités</button>` : ""}
         <div class="itemActions">
           <button class="secondaryBtn" type="button" onclick="toggleAchatClosed(${achat.id})">${achat.closed ? "Réactiver" : "Archiver"}</button>
           <button class="dangerBtn" type="button" onclick="deleteAchat(${achat.id})">Supprimer</button>
@@ -3354,9 +3505,10 @@ async function renderAchats() {
 
   const openViews = views.filter(v => v.open);
   $("homeAchatsWrap").hidden = openViews.length === 0;
-  $("homeAchats").innerHTML = openViews.map(({ achat, solde, pct }) => `
+  $("homeAchats").innerHTML = openViews.map(({ achat, solde, pct, until }) => `
     <button class="txCard" style="display:block;" type="button" onclick="goTab('achats')">
       <span class="rowBetween" style="font-size:14px;"><span class="txDesc">${escapeHtml(achat.desc)}</span><span>${solde} $ restants</span></span>
+      ${until ? `<span class="paidUntil" style="display:block;">${escapeHtml(until)}</span>` : ""}
       ${isPastDue(achat.dueDate) ? `<span class="warnText" style="display:block;">⚠ Échéance dépassée</span>` : ""}
       <span class="progress" style="display:block;margin-top:8px;height:6px;"><span style="display:block;height:100%;width:${pct}%;background:var(--accent);border-radius:3px;"></span></span>
     </button>`).join("");
@@ -3388,9 +3540,9 @@ async function refreshAchatSelect() {
   if (prevVal) sel.value = prevVal;
   const updateHint = () => {
     const id = parseInt(sel.value, 10);
-    if (!id) { $("achatHint").textContent = ""; return; }
     const a = achats.find(x => x.id === id);
-    if (!a) return;
+    fillMensualite(a, allTx.filter(t => t.achatId === id && !(EDIT_MODE && t.id === EDIT_ID)));
+    if (!a) { $("achatHint").textContent = ""; return; }
     const paid = allTx.filter(t => t.achatId === id).reduce((s, t) => s + (t.amount || 0), 0);
     $("achatHint").textContent = `Total ${a.totalAmount} $ · payé ${-paid} $ · restant ${Math.max(0, a.totalAmount + paid)} $`;
   };
@@ -4229,7 +4381,7 @@ async function buildBackupCSV() {
   let csv = "Date d'ajout,Enfant,Date transaction,Catégorie,Matière,Montant,Description,Modifié le\n";
   for (const r of rows) {
     const esc = (s) => String(s || "").replace(/"/g, '""');
-    csv += `"${formatTS(r.createdAt)}","${esc(r.child)}","${r.date || ""}","${esc(r.category)}","${esc(r.matiere)}","${r.amount || 0}","${esc(r.desc)}","${r.updatedAt ? formatTS(r.updatedAt) : ""}"\n`;
+    csv += `"${formatTS(r.createdAt)}","${esc(r.child)}","${r.date || ""}","${esc(r.category)}","${esc(r.matiere)}","${r.amount || 0}","${esc(r.mensualite ? txTitle(r) : r.desc)}","${r.updatedAt ? formatTS(r.updatedAt) : ""}"\n`;
   }
   return csv;
 }
@@ -4323,6 +4475,8 @@ async function importJSON(file) {
       recogType: r.recogType ? String(r.recogType) : null,
       achatId: r.achatId ? Number(r.achatId) : null,
       avanceId: r.avanceId ? Number(r.avanceId) : null,
+      ...(RE_MONTH.test(r.mensualite || "") ? { mensualite: r.mensualite } : {}),
+      ...(r.descAvant ? { descAvant: String(r.descAvant).slice(0, 100) } : {}),
       createdAt: normalizeTimestamp(r.createdAt, defaultCreatedAtNoon()),
       updatedAt: r.updatedAt ? normalizeTimestamp(r.updatedAt, null) : null
     };
@@ -4545,6 +4699,9 @@ async function init() {
   $("sheetCloseBtn").addEventListener("click", closeSheet);
   $("sheetBackdrop").addEventListener("click", closeSheet);
   $("saveDiskBtn").addEventListener("click", saveEntryOnce);
+  $("menSave").addEventListener("click", saveMensualites);
+  $("menCancel").addEventListener("click", closeMensualites);
+  $("menRows").addEventListener("change", (e) => { MEN.rows[Number(e.target.dataset.men)].month = e.target.value; updateMensualites(); });
   $("avDelNo").addEventListener("click", () => answerAvDel(false));
   $("avDelYes").addEventListener("click", () => answerAvDel(true));
   $("avDelCheck").addEventListener("change", () => { $("avDelYes").disabled = !$("avDelCheck").checked; });
@@ -4559,7 +4716,6 @@ async function init() {
   });
   $("matiereSelect").addEventListener("change", refreshSubjectHistory);
   $("recogMatiere").addEventListener("change", refreshRecogDesc);
-  $("dateInput").addEventListener("change", refreshPaymentDesc);
   $("saveRecogBtn").addEventListener("click", saveRecogFromUI);
   $("resetRecogBtn").addEventListener("click", resetRecogToDefault);
   $("catChips").addEventListener("click", (e) => {
@@ -4623,8 +4779,8 @@ async function init() {
   // PC : raccourcis clavier et passage du tableau aux cartes selon la largeur
   WIDE.addEventListener("change", renderTable);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (isAvDelOpen()) answerAvDel(false); else if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isReportOpen()) closeReport(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || isAvDelOpen() || isSheetOpen() || isRulesOpen() || isImportOpen() || isReportOpen() || e.target.closest("input,select,textarea")) return;
+    if (e.key === "Escape") { if (isMenOpen()) closeMensualites(); else if (isAvDelOpen()) answerAvDel(false); else if (isDupOpen()) answerDuplicate(false); else if (isRulesOpen()) closeRulesModal(); else if (isReportOpen()) closeReport(); else if (isImportOpen()) closeImport(); else closeSheet(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || isMenOpen() || isAvDelOpen() || isSheetOpen() || isRulesOpen() || isImportOpen() || isReportOpen() || e.target.closest("input,select,textarea")) return;
     if (e.key.toLowerCase() === "n") { e.preventDefault(); openEntry(); }
   });
 
