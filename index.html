@@ -3080,7 +3080,7 @@ async function editRecord(id) {
     if (!$("avanceSelect").value) {
       const opt = document.createElement("option");
       opt.value = rec.avanceId;
-      opt.textContent = `Avance #${rec.avanceId} (épuisée ou archivée)`;
+      opt.textContent = `Avance #${rec.avanceId} (épuisée, archivée ou supprimée)`;
       $("avanceSelect").appendChild(opt);
       $("avanceSelect").value = rec.avanceId;
     }
@@ -3385,7 +3385,13 @@ async function addAvance() {
 }
 
 async function deleteAvance(id) {
-  if (!confirm("Supprimer cette avance ? Les transactions liées ne seront pas supprimées.")) return;
+  const avance = await dbGet(STORE_AVANCES, id);
+  if (!avance) return;
+  const linked = (await dbGetAll(STORE_TX)).filter(t => t.avanceId === id).length;
+  const note = linked === 0 ? "" : linked === 1
+    ? "\n\nSa transaction liée reste dans l'historique et dans le solde."
+    : `\n\nSes ${linked} transactions liées restent dans l'historique et dans le solde.`;
+  if (!confirm(`Supprimer l'avance « ${avance.desc} » (${avance.initialAmount} $) ?${note}`)) return;
   await dbDelete(STORE_AVANCES, id);
   await refreshData();
   setStatus("Avance supprimée");
@@ -3453,11 +3459,11 @@ async function renderAvances() {
       <details>
         <summary style="font-size:14px;">${txLinked.length} transaction${txLinked.length !== 1 ? "s" : ""}</summary>
         ${linkedTxHTML(txLinked, "abs")}
-        <div class="itemActions">
-          <button class="secondaryBtn" type="button" onclick="toggleAvanceClosed(${avance.id})">${avance.closed ? "Réactiver" : "Archiver"}</button>
-          <button class="dangerBtn" type="button" onclick="deleteAvance(${avance.id})">Supprimer</button>
-        </div>
       </details>
+      <div class="itemActions">
+        <button class="secondaryBtn" type="button" onclick="toggleAvanceClosed(${avance.id})">${avance.closed ? "Réactiver" : "Archiver"}</button>
+        <button class="dangerBtn" type="button" onclick="deleteAvance(${avance.id})">Supprimer</button>
+      </div>
     </div>`).join("");
 }
 
